@@ -475,13 +475,18 @@ struct ScheduleListView: View {
         VStack(spacing: 24) {
             
             // ContentUnavailableView — стандартный Apple empty state.
-            ContentUnavailableView {
-                // SF Symbol "calendar.badge.clock" — календарь с часами.
-                Label("No Schedules", systemImage: "calendar.badge.clock")
-            } description: {
+            VStack(spacing: 16) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: 48))
+                    .foregroundColor(.secondary)
+                Text("No Schedules")
+                    .font(.title3)
+                    .fontWeight(.bold)
                 Text("Create schedules to automatically block apps during specific times like bedtime, school hours, or homework time.")
-            } actions: {
-                // Кнопка создания первого расписания.
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
                 Button {
                     showEditorSheet = true
                 } label: {

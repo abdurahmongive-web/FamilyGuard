@@ -500,12 +500,16 @@ struct AppPickerView: View {
         
         // ContentUnavailableView — рекомендуемый Apple способ показывать пустое состояние.
         // Он автоматически центрируется и выглядит как стандартный empty state в iOS.
-        ContentUnavailableView {
-            // Иконка в центре — визуально привлекает внимание.
-            Label("No Apps Selected", systemImage: "app.dashed")
-        } description: {
-            // Описание под заголовком — объясняет, что делать.
+        VStack(spacing: 12) {
+            Image(systemName: "app.dashed")
+                .font(.system(size: 44))
+                .foregroundColor(.secondary)
+            Text("No Apps Selected")
+                .font(.headline)
             Text("Tap the button above to choose which apps, categories, and websites to manage.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
         }
         // Уменьшаем отступ сверху, чтобы empty state не был слишком далеко от кнопки.
         .padding(.top, 40)

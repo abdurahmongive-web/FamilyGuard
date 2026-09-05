@@ -21,6 +21,10 @@ import SwiftUI // Импортируем фреймворк SwiftUI — это �
 /// описание того, что нужно нарисовать на экране.
 struct WelcomeView: View {
     var onContinue: (() -> Void)? = nil
+    
+    init(onContinue: (() -> Void)? = nil) {
+        self.onContinue = onContinue
+    }
 
     // MARK: - Зависимости (Dependencies)
 

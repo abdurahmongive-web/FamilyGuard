@@ -53,6 +53,10 @@ final class MockAdvertisementProvider: AdvertisementProvider {
 struct BannerView: View {
     let provider: AdvertisementProvider
     
+    init(provider: AdvertisementProvider = MockAdvertisementProvider()) {
+        self.provider = provider
+    }
+    
     var body: some View {
         if provider.isReady {
             provider.loadBanner()

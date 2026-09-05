@@ -390,8 +390,7 @@ struct ScheduleEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         /// Закрываем модальный экран без сохранения.
-                        onSave?(schedule)
-        dismiss()
+                        dismiss()
                     }
                 }
             }
