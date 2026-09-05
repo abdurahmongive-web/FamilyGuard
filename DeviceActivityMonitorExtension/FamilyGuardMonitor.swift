@@ -1,16 +1,53 @@
 // FamilyGuardMonitor.swift
 // DeviceActivityMonitorExtension
 //
-// ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Фоновый системный сторож.
 // Автоматически обрабатывает расписания и лимиты.
 // Учитывает статус "Отключить сон на сегодня" (isBedtimeSuspendedTonight).
 
 import DeviceActivity
 import ManagedSettings
+import FamilyControls
 import Foundation
 import UserNotifications
 
+// MARK: - Локальные расширения для имен хранилищ
+private extension ManagedSettingsStore.Name {
+    static let dailyLimit = ManagedSettingsStore.Name("dailyLimit")
+    static let schedule = ManagedSettingsStore.Name("schedule")
+}
+
+// MARK: - Локальный доступ к AppGroup (без внешних зависимостей)
+private enum MonitorStorage {
+    static let suiteName = "group.com.familyguard.shared"
+    
+    static var defaults: UserDefaults? {
+        UserDefaults(suiteName: suiteName)
+    }
+    
+    static func isBedtimeSuspendedTonight() -> Bool {
+        defaults?.bool(forKey: "familyguard.isBedtimeSuspendedTonight") ?? false
+    }
+    
+    static func setBedtimeSuspendedTonight(_ value: Bool) {
+        defaults?.set(value, forKey: "familyguard.isBedtimeSuspendedTonight")
+    }
+    
+    static func isDailyLimitSuspendedToday() -> Bool {
+        defaults?.bool(forKey: "familyguard.isDailyLimitSuspendedToday") ?? false
+    }
+    
+    static func setDailyLimitSuspendedToday(_ value: Bool) {
+        defaults?.set(value, forKey: "familyguard.isDailyLimitSuspendedToday")
+    }
+    
+    static func loadSelection() -> FamilyActivitySelection? {
+        guard let data = defaults?.data(forKey: "familyguard.selectedActivities") else { return nil }
+        return try? PropertyListDecoder().decode(FamilyActivitySelection.self, from: data)
+    }
+}
+
+// MARK: - Основной монитор активности
 public final class FamilyGuardMonitor: DeviceActivityMonitor {
     
     private let dailyLimitStore = ManagedSettingsStore(named: .dailyLimit)
@@ -22,12 +59,12 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         super.intervalDidStart(for: activity)
         
         // ПРОВЕРКА: Разрешил ли родитель играть этой ночью?
-        if AppGroupStorage.shared.isBedtimeSuspendedTonight() {
+        if MonitorStorage.isBedtimeSuspendedTonight() {
             print("🌙 [FamilyGuardMonitor] Ночной режим ПРОПУЩЕН на эту ночь по разрешению опекуна.")
             return
         }
         
-        if let selection = AppGroupStorage.shared.loadSelection() {
+        if let selection = MonitorStorage.loadSelection() {
             if !selection.applicationTokens.isEmpty {
                 scheduleStore.shield.applications = selection.applicationTokens
             }
@@ -48,8 +85,8 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         scheduleStore.clearAllSettings()
         
         // Сбрасываем разрешение на пропуск сна, чтобы следующей ночью расписание снова работало!
-        AppGroupStorage.shared.setBedtimeSuspendedTonight(false)
-        AppGroupStorage.shared.setDailyLimitSuspendedToday(false)
+        MonitorStorage.setBedtimeSuspendedTonight(false)
+        MonitorStorage.setDailyLimitSuspendedToday(false)
         
         print("☀️ [FamilyGuardMonitor] Утро наступило: расписание сна и лимиты сброшены на новый день")
     }
@@ -63,12 +100,12 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         super.eventDidReachThreshold(for: event, activity: activity)
         
         // Если лимит снят на сегодня — не блокируем
-        if AppGroupStorage.shared.isDailyLimitSuspendedToday() {
+        if MonitorStorage.isDailyLimitSuspendedToday() {
             print("ℹ️ [FamilyGuardMonitor] Дневной лимит достигнут, но снят родителем на сегодня")
             return
         }
         
-        if let selection = AppGroupStorage.shared.loadSelection() {
+        if let selection = MonitorStorage.loadSelection() {
             if !selection.applicationTokens.isEmpty {
                 dailyLimitStore.shield.applications = selection.applicationTokens
             }
@@ -86,7 +123,7 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     
     public override func intervalWillStartWarning(for activity: DeviceActivityName) {
         super.intervalWillStartWarning(for: activity)
-        if !AppGroupStorage.shared.isBedtimeSuspendedTonight() {
+        if !MonitorStorage.isBedtimeSuspendedTonight() {
             sendLocalWarning(title: "Скоро отход ко сну", body: "Через 15 минут устройства будут переведены в ночной режим.")
         }
     }
