@@ -94,10 +94,10 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     // MARK: - Event Lifecycle (Лимиты)
     
     public override func eventDidReachThreshold(
-        for event: DeviceActivityEvent.Name,
+        _ event: DeviceActivityEvent.Name,
         activity: DeviceActivityName
     ) {
-        super.eventDidReachThreshold(for: event, activity: activity)
+        super.eventDidReachThreshold(event, activity: activity)
         
         // Если лимит снят на сегодня — не блокируем
         if MonitorStorage.isDailyLimitSuspendedToday() {
@@ -129,10 +129,10 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     }
     
     public override func eventWillReachThresholdWarning(
-        for event: DeviceActivityEvent.Name,
+        _ event: DeviceActivityEvent.Name,
         activity: DeviceActivityName
     ) {
-        super.eventWillReachThresholdWarning(for: event, activity: activity)
+        super.eventWillReachThresholdWarning(event, activity: activity)
         sendLocalWarning(title: "Осталось мало времени", body: "У вас осталось 10 минут доступного времени.")
     }
     
