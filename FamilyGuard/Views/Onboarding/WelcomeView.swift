@@ -20,6 +20,7 @@ import SwiftUI // Импортируем фреймворк SwiftUI — это �
 /// Протокол `View` требует наличия вычисляемого свойства `body`, которое возвращает
 /// описание того, что нужно нарисовать на экране.
 struct WelcomeView: View {
+    var onContinue: (() -> Void)? = nil
 
     // MARK: - Зависимости (Dependencies)
 
@@ -125,10 +126,10 @@ struct WelcomeView: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    // `.symbolEffect(.pulse)` — встроенная анимация SF Symbols,
+                    // `// .symbolEffect(.pulse)` — встроенная анимация SF Symbols,
                     // которая заставляет иконку плавно «пульсировать» (мягко увеличиваться
                     // и уменьшаться). Это привлекает внимание пользователя.
-                    .symbolEffect(.pulse)
+                    // .symbolEffect(.pulse)
                     // `.padding(.bottom, 8)` — добавляет отступ снизу от иконки до следующего
                     // элемента (заголовка). 8 точек — небольшой дополнительный зазор.
                     .padding(.bottom, 8)
@@ -174,10 +175,11 @@ struct WelcomeView: View {
                 // Первый аргумент — замыкание (closure) с действием, которое выполнится
                 // при нажатии. Второй (label:) — замыкание, описывающее внешний вид кнопки.
                 Button {
-                    // Когда пользователь нажимает кнопку, мы вызываем метод `proceedToRoleSelection()`
-                    // у объекта `appState`. Этот метод переключает состояние приложения
-                    // на следующий экран онбординга — выбор роли (Родитель / Ребёнок).
-                    appState.proceedToRoleSelection()
+                    if let onContinue = onContinue {
+                        onContinue()
+                    } else {
+                        appState.proceedToSetupGuide()
+                    }
                 } label: {
                     // Содержимое кнопки — текст с иконкой.
                     // `HStack` располагает элементы горизонтально (в строку).

@@ -201,7 +201,7 @@ struct AppPickerView: View {
         //
         // Мы используем этот момент, чтобы сохранить выбор в AppGroupStorage,
         // чтобы DeviceActivityMonitor Extension мог его прочитать.
-        .onChange(of: selection) { _, newSelection in
+        .onChange(of: selection) { newSelection in
             // Вызываем метод сервиса, который:
             // 1. Обновляет @Published свойство activitySelection
             // 2. Сохраняет selection в App Group (PropertyListEncoder → UserDefaults)

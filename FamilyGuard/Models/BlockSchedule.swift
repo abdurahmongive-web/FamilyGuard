@@ -12,6 +12,7 @@
 
 import Foundation
 import FamilyControls
+import DeviceActivity
 
 /// Модель расписания блокировки.
 ///

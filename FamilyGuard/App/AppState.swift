@@ -12,11 +12,11 @@ import Foundation
 import SwiftUI
 
 @MainActor
-public final class AppState: ObservableObject {
+final class AppState: ObservableObject {
     
     // MARK: - Navigation State
     
-    public enum NavigationState {
+    enum NavigationState {
         /// Первый запуск — приветственный экран
         case onboarding
         /// Инструкция по настройке перед выбором роли
@@ -31,27 +31,27 @@ public final class AppState: ObservableObject {
         case childDashboard
     }
     
-    @Published public var currentState: NavigationState = .onboarding
-    @Published public var userRole: UserRole?
+    @Published var currentState: NavigationState = .onboarding
+    @Published var userRole: UserRole?
     
-    public init() {
+    init() {
         loadSavedState()
     }
     
     // MARK: - Navigation Methods
     
     /// Переход к инструкции по настройке
-    public func proceedToSetupGuide() {
+    func proceedToSetupGuide() {
         currentState = .setupGuide
     }
     
     /// Переход к выбору роли (после инструкции)
-    public func proceedToRoleSelection() {
+    func proceedToRoleSelection() {
         currentState = .roleSelection
     }
     
     /// Выбор роли и переход к соответствующему экрану
-    public func selectRole(_ role: UserRole) {
+    func selectRole(_ role: UserRole) {
         userRole = role
         AppGroupStorage.shared.saveUserRole(role.rawValue)
         
@@ -64,19 +64,19 @@ public final class AppState: ObservableObject {
     }
     
     /// Переход к Parent Dashboard после успешной авторизации
-    public func proceedToParentDashboard() {
+    func proceedToParentDashboard() {
         AppGroupStorage.shared.setOnboardingCompleted()
         currentState = .parentDashboard
     }
     
     /// Переход к Child Dashboard
-    public func proceedToChildDashboard() {
+    func proceedToChildDashboard() {
         AppGroupStorage.shared.setOnboardingCompleted()
         currentState = .childDashboard
     }
     
     /// Сброс состояния
-    public func reset() {
+    func reset() {
         userRole = nil
         currentState = .onboarding
     }

@@ -158,7 +158,11 @@ final class FamilyControlsService: ObservableObject {
     /// - Сохранённые токены становятся недействительными
     func revokeAuthorization() async {
         do {
-            try await AuthorizationCenter.shared.revokeAuthorization()
+            await withCheckedContinuation { continuation in
+                AuthorizationCenter.shared.revokeAuthorization { _ in
+                    continuation.resume()
+                }
+            }
             self.authorizationStatus = .notDetermined
             
             // Очищаем сохранённые данные
@@ -196,13 +200,13 @@ final class FamilyControlsService: ObservableObject {
     
     /// Авторизовано ли приложение (любой уровень).
     var isAuthorized: Bool {
-        authorizationStatus == .approved || authorizationStatus == .approvedWithDataAccess
+        authorizationStatus == .approved
     }
     
     /// Доступны ли подробные данные об использовании.
     /// true только если .approvedWithDataAccess (EU DMA)
     var hasExtendedDataAccess: Bool {
-        authorizationStatus == .approvedWithDataAccess
+        false
     }
     
     /// Есть ли выбранные приложения или категории.

@@ -73,7 +73,7 @@ public struct ParentDashboardView: View {
                     
                     // 4. Меню настроек (Лимиты, Расписания, Защита от удаления)
                     VStack(spacing: 12) {
-                        NavigationLink(destination: LimitEditorView()) {
+                        NavigationLink(destination: LimitListView()) {
                             ActionRow(
                                 icon: "clock.badge.exclamationmark.fill",
                                 color: .orange,
@@ -158,7 +158,7 @@ public struct ParentDashboardView: View {
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Панель Опекуна")
             .sheet(isPresented: $showAppPicker) {
-                AppPickerView()
+                AppPickerView(selection: $familyControlsService.activitySelection)
             }
             .sheet(isPresented: $showExtraTimeSheet) {
                 GrantExtraTimeSheet()

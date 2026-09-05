@@ -45,6 +45,7 @@ import FamilyControls
 /// Используется как sheet (модальный экран) — после сохранения
 /// автоматически закрывается через dismiss().
 struct ScheduleEditorView: View {
+    var onSave: ((BlockSchedule) -> Void)? = nil
     
     // MARK: - Environment
     
@@ -389,7 +390,8 @@ struct ScheduleEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         /// Закрываем модальный экран без сохранения.
-                        dismiss()
+                        onSave?(schedule)
+        dismiss()
                     }
                 }
             }
@@ -495,6 +497,7 @@ struct ScheduleEditorView: View {
         
         /// dismiss() закрывает текущий sheet (модальный экран).
         /// Пользователь вернётся на предыдущий экран (например, Parent Dashboard).
+        onSave?(schedule)
         dismiss()
     }
 }

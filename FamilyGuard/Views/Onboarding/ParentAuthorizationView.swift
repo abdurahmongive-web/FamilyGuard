@@ -86,8 +86,8 @@ struct ParentAuthorizationView: View {
                 Image(systemName: "lock.shield")
                     .font(.system(size: 70, weight: .light))
                     .foregroundStyle(.blue)
-                    // `.symbolEffect(.pulse)` — мягкая пульсация иконки.
-                    .symbolEffect(.pulse)
+                    // `// .symbolEffect(.pulse)` — мягкая пульсация иконки.
+                    // .symbolEffect(.pulse)
 
                 // ── Заголовок ──
 
@@ -207,8 +207,8 @@ struct ParentAuthorizationView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 50))
                 .foregroundStyle(.green)
-                // `.symbolEffect(.bounce)` — анимация «подпрыгивания» иконки.
-                .symbolEffect(.bounce)
+                // `// .symbolEffect(.bounce)` — анимация «подпрыгивания» иконки.
+                // .symbolEffect(.bounce)
 
             Text("Authorization successful!")
                 .font(.headline)
@@ -382,5 +382,5 @@ struct ParentAuthorizationView: View {
 #Preview {
     ParentAuthorizationView()
         .environmentObject(AppState())
-        .environmentObject(FamilyControlsService())
+        .environmentObject(FamilyControlsService.shared)
 }

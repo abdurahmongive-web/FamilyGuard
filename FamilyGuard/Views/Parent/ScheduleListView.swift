@@ -244,7 +244,7 @@ struct ScheduleListView: View {
                 selection: $presetSelection
             )
             // Реагируем на изменение presetSelection (после закрытия пикера).
-            .onChange(of: presetSelection) { _, newSelection in
+            .onChange(of: presetSelection) { newSelection in
                 // Создаём расписание из пресета, если пользователь выбрал приложения.
                 handlePresetSelection(newSelection)
             }
@@ -338,7 +338,7 @@ struct ScheduleListView: View {
             // Toggle для включения/отключения расписания.
             Toggle("", isOn: schedule.isEnabled)
                 .labelsHidden()
-                .onChange(of: schedule.wrappedValue.isEnabled) { _, isEnabled in
+                .onChange(of: schedule.wrappedValue.isEnabled) { isEnabled in
                     // Сохраняем изменения.
                     saveSchedules()
                     

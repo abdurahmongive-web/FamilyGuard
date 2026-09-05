@@ -286,7 +286,7 @@ struct LimitListView: View {
                 .labelsHidden()
                 // .onChange(of:) — реагирует на изменение значения Toggle.
                 // Вызывается ПОСЛЕ того, как SwiftUI обновил isEnabled.
-                .onChange(of: limit.wrappedValue.isEnabled) { _, isEnabled in
+                .onChange(of: limit.wrappedValue.isEnabled) { isEnabled in
                     // Сохраняем обновлённый массив лимитов в AppGroupStorage.
                     saveLimits()
                     
@@ -316,16 +316,18 @@ struct LimitListView: View {
     /// Он автоматически центрируется на экране и выглядит нативно.
     private var emptyStateView: some View {
         
-        ContentUnavailableView {
-            // Заголовок с иконкой — привлекает внимание.
-            // SF Symbol "timer" — иконка таймера/секундомера.
-            Label("No Limits Set", systemImage: "timer")
-        } description: {
-            // Описание — объясняет пользователю, что это за экран и что делать.
+        VStack(spacing: 16) {
+            Image(systemName: "timer")
+                .font(.system(size: 48))
+                .foregroundColor(.secondary)
+            Text("No Limits Set")
+                .font(.title3)
+                .fontWeight(.bold)
             Text("Set daily usage limits for apps and categories. Tap '+' to create your first limit.")
-        } actions: {
-            // Дополнительное действие — кнопка для быстрого создания.
-            // NavigationLink здесь работает как inline-кнопка перехода.
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
             NavigationLink {
                 LimitEditorView { newLimit in
                     limits.append(newLimit)
@@ -337,6 +339,7 @@ struct LimitListView: View {
             }
             .buttonStyle(.borderedProminent)
         }
+        .padding(.vertical, 40)
     }
     
     // MARK: - Data Methods (Методы работы с данными)

@@ -38,6 +38,8 @@ public struct ChildDashboardView: View {
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                         
                         Text("FamilyGuard заботится о балансе твоего времени")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
                         
                         if isHabitStreakEnabled {
                             HStack(spacing: 8) {
@@ -53,8 +55,6 @@ public struct ChildDashboardView: View {
                             .background(Color.orange.opacity(0.12))
                             .cornerRadius(12)
                         }
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
                     }
                     
                     // Переход к квестам
