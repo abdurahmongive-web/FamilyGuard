@@ -32,7 +32,9 @@ import DeviceActivity  // Фреймворк мониторинга активн
                        // - DeviceActivityResults (данные об использовании)
                        // - DeviceActivityData (данные за один период)
 
-import SwiftUI         // Фреймворк декларативного UI. Нужен для создания View,
+import SwiftUI
+import ManagedSettings
+import FamilyControls         // Фреймворк декларативного UI. Нужен для создания View,
                        // который расширение возвращает для отображения в основном приложении.
                        // Без SwiftUI мы не сможем определить TotalActivityView.
 
@@ -211,8 +213,7 @@ struct TotalActivityReportScene: DeviceActivityReportScene {
     /// makeConfiguration() обработает «сырые» данные.
     ///
     /// Параметр `model` — результат работы makeConfiguration().
-    func content(configuration: ActivityReportModel) -> TotalActivityView {
-        // Создаём и возвращаем View, передавая ему обработанную модель данных.
+    let content: (ActivityReportModel) -> TotalActivityView = { configuration in
         TotalActivityView(model: configuration)
     }
 
