@@ -74,7 +74,7 @@ public final class ManagedSettingsService: ObservableObject {
         // Запускаем таймер возврата блокировки по истечении времени
         Task {
             try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
-            await reapplyLimitAfterBonus()
+            reapplyLimitAfterBonus()
         }
     }
     

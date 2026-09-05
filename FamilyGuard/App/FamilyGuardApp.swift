@@ -17,38 +17,37 @@ struct FamilyGuardApp: App {
     
     var body: some Scene {
         WindowGroup {
-            Group {
-                switch appState.currentState {
-                case .onboarding:
-                    WelcomeView(onContinue: {
-                        appState.proceedToSetupGuide()
-                    })
-                    
-                case .setupGuide:
-                    SetupGuideView(onContinue: {
-                        appState.proceedToRoleSelection()
-                    })
-                    
-                case .roleSelection:
-                    RoleSelectionView(onSelectRole: { role in
-                        appState.selectRole(role)
-                    })
-                    
-                case .parentAuthorization:
-                    ParentAuthorizationView(onAuthorized: {
-                        appState.proceedToParentDashboard()
-                    })
-                    
-                case .parentDashboard:
-                    ParentDashboardView()
-                    
-                case .childDashboard:
-                    ChildDashboardView()
-                }
+            currentContentView
+                .environmentObject(appState)
+                .environmentObject(familyControlsService)
+                .environmentObject(managedSettingsService)
+        }
+    }
+    
+    @ViewBuilder
+    private var currentContentView: some View {
+        switch appState.currentState {
+        case .onboarding:
+            WelcomeView {
+                appState.proceedToSetupGuide()
             }
-            .environmentObject(appState)
-            .environmentObject(familyControlsService)
-            .environmentObject(managedSettingsService)
+            
+        case .setupGuide:
+            SetupGuideView {
+                appState.proceedToRoleSelection()
+            }
+            
+        case .roleSelection:
+            RoleSelectionView()
+            
+        case .parentAuthorization:
+            ParentAuthorizationView()
+            
+        case .parentDashboard:
+            ParentDashboardView()
+            
+        case .childDashboard:
+            ChildDashboardView()
         }
     }
 }

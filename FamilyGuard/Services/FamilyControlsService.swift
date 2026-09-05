@@ -239,7 +239,7 @@ final class FamilyControlsService: ObservableObject {
                 errorMessage = "Authorization was canceled. You can try again later."
             case .networkError:
                 errorMessage = "Network error. Please check your internet connection and try again."
-            @unknown default:
+            default:
                 errorMessage = "An unexpected error occurred: \(error.localizedDescription)"
             }
         } else {
