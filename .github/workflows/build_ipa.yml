@@ -37,10 +37,10 @@ jobs:
           echo "Found app at: $APP_PATH"
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/
-          zip -r FamilyGuard.ipa Payload
+          zip -r nerfed_FamilyGuard.ipa Payload
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FamilyGuard-IPA
-          path: FamilyGuard.ipa
+          name: nerfed-FamilyGuard-IPA
+          path: nerfed_FamilyGuard.ipa

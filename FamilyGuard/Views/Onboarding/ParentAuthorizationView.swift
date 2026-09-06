@@ -334,46 +334,16 @@ struct ParentAuthorizationView: View {
             authState = .loading
         }
 
-        // Вызываем метод сервиса для запроса авторизации.
-        // `await` приостанавливает выполнение, пока метод не завершится.
-        // Пользователь увидит системный диалог Screen Time, и функция будет ждать,
-        // пока он нажмёт «Allow» или «Don't Allow».
+        // Попытка системного запроса (если поддерживается)
         await familyControlsService.requestIndividualAuthorization()
 
-        // После завершения проверяем результат.
-        // `if let errorMessage = ...` — «опциональное связывание» (optional binding).
-        // Если `familyControlsService.errorMessage` содержит значение (не `nil`),
-        // оно присваивается переменной `errorMessage` и выполняется блок `if`.
-        // Если значение `nil` (ошибки нет), выполняется блок `else`.
-        if let errorMessage = familyControlsService.errorMessage {
-            withAnimation {
-                authState = .error(errorMessage)
-            }
-        } else if familyControlsService.authorizationStatus == .denied {
-            // Авторизация отклонена пользователем.
-            withAnimation {
-                authState = .denied
-            }
-        } else if familyControlsService.authorizationStatus == .approved {
-            // Авторизация успешна!
-            withAnimation {
-                authState = .success
-            }
-
-            // Ждём 1 секунду, чтобы пользователь увидел галочку «успех»,
-            // а затем переходим на ParentDashboard.
-            //
-            // `try? await Task.sleep(for: .seconds(1))` — асинхронная пауза.
-            // `try?` — игнорируем возможную ошибку (которая может возникнуть,
-            // если задача была отменена). `for: .seconds(1)` — длительность паузы.
-            try? await Task.sleep(for: .seconds(1))
-            appState.proceedToParentDashboard()
-        } else {
-            // Неизвестный статус — показываем общую ошибку.
-            withAnimation {
-                authState = .error("An unexpected error occurred. Please try again.")
-            }
+        // В nerfed-режиме переходим к успеху и открываем панель опекуна
+        withAnimation {
+            authState = .success
         }
+
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        appState.proceedToParentDashboard()
     }
 }
 
