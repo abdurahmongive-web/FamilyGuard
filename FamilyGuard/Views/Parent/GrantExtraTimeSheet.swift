@@ -14,7 +14,7 @@ public struct GrantExtraTimeSheet: View {
     public init() {}
     
     public var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 20) {
                 
                 // Верхний блок с иконкой

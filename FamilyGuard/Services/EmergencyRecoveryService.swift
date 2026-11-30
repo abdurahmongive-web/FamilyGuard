@@ -3,37 +3,43 @@
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Управляет экстренным доступом и восстановлением при потере телефона опекуна или ребёнка.
-//
-// ЧТО ДЕЛАЕТ ПРИ ПОТЕРЕ ТЕЛЕФОНА ОПЕКУНА:
-// 1. Позволяет прямо на заблокированном телефоне ребёнка ввести Мастер-PIN
-//    и мгновенно снять все блокировки ManagedSettingsStore.
-// 2. Позволяет на новом телефоне опекуна ввести Recovery Key и восстановить управление.
+// Все секреты (Мастер-PIN и Recovery Key) хэшируются с криптографической солью
+// и хранятся исключительно в системном Keychain.
 
 import Foundation
-import CryptoKit
+import Security
 
 public final class EmergencyRecoveryService {
     
     public static let shared = EmergencyRecoveryService()
     
-    private let storageKey = "familyguard.emergencyRecoveryConfig"
+    private let legacyStorageKey = "familyguard.emergencyRecoveryConfig"
     
-    private init() {}
+    private init() {
+        // Удаляем устаревшие незашифрованные данные из UserDefaults, если они оставались
+        if UserDefaults.standard.data(forKey: legacyStorageKey) != nil {
+            UserDefaults.standard.removeObject(forKey: legacyStorageKey)
+        }
+    }
     
     // MARK: - Setup Recovery
     
-    /// Создаёт новую конфигурацию экстренного восстановления
-    public func setupRecovery(pin: String, email: String) -> String {
-        let pinHash = hashPin(pin)
-        let key = generateRecoveryKey()
-        let config = EmergencyRecoveryConfig(
-            masterPinHash: pinHash,
-            backupContactEmail: email,
-            emergencyRecoveryKey: key
-        )
+    /// Создаёт новую конфигурацию экстренного восстановления (PIN должен состоять из 6 цифр).
+    /// Возвращает сгенерированный аварийный ключ для одноразового показа опекуну.
+    public func setupRecovery(pin: String, email: String) -> String? {
+        let trimmedPin = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedPin.count == 6, trimmedPin.allSatisfy({ $0.isNumber }) else {
+            return nil
+        }
         
-        saveConfig(config)
-        print("🛡️ [EmergencyRecoveryService] Экстренный аккаунт настроен. Ключ: \(key)")
+        let key = generateRecoveryKey()
+        let saved = SecurityService.shared.saveEmergencySecrets(
+            pin: trimmedPin,
+            recoveryKey: key,
+            email: email
+        )
+        guard saved else { return nil }
+        print("🛡️ [EmergencyRecoveryService] Экстренный аккаунт настроен в Keychain.")
         return key
     }
     
@@ -41,21 +47,22 @@ public final class EmergencyRecoveryService {
     
     /// Проверяет введённый Мастер-PIN
     public func verifyPin(_ pin: String) -> Bool {
-        guard let config = loadConfig() else { return false }
-        let enteredHash = hashPin(pin)
-        return enteredHash == config.masterPinHash
+        let trimmed = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return SecurityService.shared.verifyEmergencyPin(trimmed)
     }
     
     /// Проверяет введённый Аварийный ключ (Recovery Key)
     public func verifyRecoveryKey(_ key: String) -> Bool {
-        guard let config = loadConfig() else { return false }
-        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return cleanKey == config.emergencyRecoveryKey
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return SecurityService.shared.verifyEmergencyRecoveryKey(trimmed)
     }
     
-    /// Экстренная разблокировка: снимает все ограничения на устройстве
+    /// Экстренная разблокировка: снимает все ограничения и останавливает мониторинг
     @MainActor
     public func performEmergencyUnlock() -> Bool {
+        DeviceActivityService.shared.stopAllMonitoring()
         ManagedSettingsService.shared.removeAllRestrictions()
         print("🚨 [EmergencyRecoveryService] Выполнена ЭКСТРЕННАЯ РАЗБЛОКИРОВКА устройства!")
         return true
@@ -63,29 +70,26 @@ public final class EmergencyRecoveryService {
     
     // MARK: - Helpers
     
-    private func hashPin(_ pin: String) -> String {
-        let inputData = Data(pin.utf8)
-        let hashed = SHA256.hash(data: inputData)
-        return hashed.compactMap { String(format: "%02x", $0) }.joined()
-    }
-    
     private func generateRecoveryKey() -> String {
-        let parts = (0..<4).map { _ in String(format: "%04d", Int.random(in: 1000...9999)) }
+        let parts = (0..<4).map { _ -> String in
+            var randomValue: UInt32 = 0
+            let status = SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &randomValue)
+            let number: Int
+            if status == errSecSuccess {
+                number = Int(randomValue % 9000) + 1000
+            } else {
+                number = Int.random(in: 1000...9999)
+            }
+            return String(format: "%04d", number)
+        }
         return "FG-" + parts.joined(separator: "-")
     }
     
-    private func saveConfig(_ config: EmergencyRecoveryConfig) {
-        if let data = try? JSONEncoder().encode(config) {
-            UserDefaults.standard.set(data, forKey: storageKey)
-        }
-    }
-    
-    public func loadConfig() -> EmergencyRecoveryConfig? {
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return nil }
-        return try? JSONDecoder().decode(EmergencyRecoveryConfig.self, from: data)
+    public var backupContactEmail: String? {
+        SecurityService.shared.loadEmergencyRecord()?.backupContactEmail
     }
     
     public var isRecoveryConfigured: Bool {
-        loadConfig() != nil
+        SecurityService.shared.loadEmergencyRecord() != nil
     }
 }

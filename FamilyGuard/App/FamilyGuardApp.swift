@@ -3,7 +3,7 @@
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Главная точка входа (@main) iOS-приложения FamilyGuard.
-// Инициализирует глобальные сервисы и роутер навигации AppState.
+// Инициализирует глобальные сервисы, отслеживает scenePhase и роутер навигации AppState.
 
 import SwiftUI
 import FamilyControls
@@ -11,9 +11,13 @@ import FamilyControls
 @main
 struct FamilyGuardApp: App {
     
+    @Environment(\.scenePhase) private var scenePhase
+    
     @StateObject private var appState = AppState()
     @StateObject private var familyControlsService = FamilyControlsService.shared
     @StateObject private var managedSettingsService = ManagedSettingsService.shared
+    @StateObject private var deviceActivityService = DeviceActivityService.shared
+    @StateObject private var parentalSettingsService = ParentalSettingsService.shared
     
     var body: some Scene {
         WindowGroup {
@@ -21,6 +25,15 @@ struct FamilyGuardApp: App {
                 .environmentObject(appState)
                 .environmentObject(familyControlsService)
                 .environmentObject(managedSettingsService)
+                .environmentObject(deviceActivityService)
+                .environmentObject(parentalSettingsService)
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active {
+                        managedSettingsService.refreshFromStorage()
+                        deviceActivityService.refreshActiveMonitorings()
+                        parentalSettingsService.refreshFromStorage()
+                    }
+                }
         }
     }
     
@@ -44,7 +57,9 @@ struct FamilyGuardApp: App {
             ParentAuthorizationView()
             
         case .parentDashboard:
-            ParentDashboardView()
+            GuardianAuthGateView {
+                ParentDashboardView()
+            }
             
         case .childDashboard:
             ChildDashboardView()

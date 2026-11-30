@@ -329,21 +329,43 @@ struct ParentAuthorizationView: View {
     /// из фонового потока, приложение может вести себя непредсказуемо или упасть.
     @MainActor
     private func performAuthorization() async {
-        // Переключаем состояние на «загрузка» с анимацией.
         withAnimation {
             authState = .loading
         }
 
-        // Попытка системного запроса (если поддерживается)
+        // Запрос авторизации Screen Time и локальных уведомлений
         await familyControlsService.requestIndividualAuthorization()
+        _ = await NotificationService.shared.requestPermission()
 
-        // В nerfed-режиме переходим к успеху и открываем панель опекуна
-        withAnimation {
-            authState = .success
+        if AppGroupStorage.shared.isAppGroupAvailable {
+            // В полноценной сборке с entitlements проверяем реальный статус авторизации
+            if let errorMessage = familyControlsService.errorMessage {
+                withAnimation {
+                    authState = .error(errorMessage)
+                }
+            } else if familyControlsService.authorizationStatus == .denied {
+                withAnimation {
+                    authState = .denied
+                }
+            } else if familyControlsService.authorizationStatus == .approved {
+                withAnimation {
+                    authState = .success
+                }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                appState.proceedToParentDashboard()
+            } else {
+                withAnimation {
+                    authState = .error("An unexpected error occurred. Please try again.")
+                }
+            }
+        } else {
+            // В nerfed-режиме (без restricted entitlements) переходим в панель опекуна
+            withAnimation {
+                authState = .success
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            appState.proceedToParentDashboard()
         }
-
-        try? await Task.sleep(nanoseconds: 800_000_000)
-        appState.proceedToParentDashboard()
     }
 }
 

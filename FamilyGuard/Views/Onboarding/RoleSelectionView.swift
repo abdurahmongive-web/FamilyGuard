@@ -24,6 +24,7 @@ struct RoleSelectionView: View {
     /// `@EnvironmentObject` работает по принципу «подписки»: когда `appState` меняется,
     /// все представления, которые от него зависят, автоматически перерисовываются.
     @EnvironmentObject var appState: AppState
+    @EnvironmentObject var familyControlsService: FamilyControlsService
 
     // MARK: - Внутреннее состояние
 
@@ -31,6 +32,9 @@ struct RoleSelectionView: View {
     /// `private` означает, что это свойство доступно только внутри данной структуры.
     /// Другие файлы или структуры не могут к нему обращаться.
     @State private var isAnimating: Bool = false
+    @State private var isAuthorizingChild: Bool = false
+    @State private var childAuthError: String?
+    @State private var showChildAuthAlert: Bool = false
 
     // MARK: - Тело представления
 
@@ -92,12 +96,19 @@ struct RoleSelectionView: View {
                     description: "View your screen time and active restrictions",
                     accentColor: .green
                 ) {
-                    // Пользователь выбрал роль «Ребёнок».
-                    appState.selectRole(.child)
+                    Task {
+                        await handleChildRoleSelection()
+                    }
                 }
+                .disabled(isAuthorizingChild)
             }
             // `.padding(.horizontal, 24)` — горизонтальные отступы для карточек.
             .padding(.horizontal, 24)
+
+            if isAuthorizingChild {
+                ProgressView("Configuring child device...")
+                    .font(.subheadline)
+            }
 
             // `Spacer()` заполняет оставшееся пространство снизу,
             // прижимая контент к верхней части экрана.
@@ -111,6 +122,27 @@ struct RoleSelectionView: View {
                 isAnimating = true
             }
         }
+        .alert("Child Authorization Required", isPresented: $showChildAuthAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(childAuthError ?? "Please approve Family Controls authorization for this child device.")
+        }
+    }
+
+    @MainActor
+    private func handleChildRoleSelection() async {
+        isAuthorizingChild = true
+        await familyControlsService.requestChildAuthorization()
+        _ = await NotificationService.shared.requestPermission()
+        isAuthorizingChild = false
+        
+        if AppGroupStorage.shared.isAppGroupAvailable && !familyControlsService.isAuthorized {
+            childAuthError = familyControlsService.errorMessage ?? "Screen Time child authorization was not granted."
+            showChildAuthAlert = true
+            return
+        }
+        
+        appState.selectRole(.child)
     }
 
     // MARK: - Вспомогательные методы (Helper Methods)
@@ -234,4 +266,5 @@ struct RoleSelectionView: View {
 #Preview {
     RoleSelectionView()
         .environmentObject(AppState())
+        .environmentObject(FamilyControlsService.shared)
 }

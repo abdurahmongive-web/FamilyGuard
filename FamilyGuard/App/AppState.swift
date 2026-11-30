@@ -59,7 +59,7 @@ final class AppState: ObservableObject {
         case .parent:
             currentState = .parentAuthorization
         case .child:
-            currentState = .childDashboard
+            proceedToChildDashboard()
         }
     }
     
@@ -77,6 +77,7 @@ final class AppState: ObservableObject {
     
     /// Сброс состояния
     func reset() {
+        AppGroupStorage.shared.resetOnboardingAndRole()
         userRole = nil
         currentState = .onboarding
     }

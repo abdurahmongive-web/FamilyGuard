@@ -14,10 +14,10 @@ public struct HabitStreak: Codable {
     public var unlockedBadges: [String]
     
     public init(
-        currentStreakDays: Int = 3,
-        bestStreakDays: Int = 7,
-        lastRecordedDate: Date? = Date(),
-        unlockedBadges: [String] = ["first_step", "three_days"]
+        currentStreakDays: Int = 0,
+        bestStreakDays: Int = 0,
+        lastRecordedDate: Date? = nil,
+        unlockedBadges: [String] = []
     ) {
         self.currentStreakDays = currentStreakDays
         self.bestStreakDays = bestStreakDays

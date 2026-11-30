@@ -96,6 +96,10 @@ private struct ChildChoreCard: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
                     .font(.title3)
+            } else if chore.status == .rejected {
+                Text("Отклонено")
+                    .font(.caption)
+                    .foregroundColor(.red)
             }
         }
         .padding(16)

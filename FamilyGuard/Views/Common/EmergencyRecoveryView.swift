@@ -3,28 +3,45 @@
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Экран экстренной разблокировки при утере телефона опекуна.
-// Опекун вводит 6-значный Мастер-PIN.
-// Включает ЗАЩИТУ ОТ ПОДБОРА (Anti-Brute Force): после 3 неверных попыток
-// блокирует ввод на 120 секунд.
+// Опекун вводит 6-значный Мастер-PIN или аварийный Recovery Key (FG-XXXX-XXXX-XXXX-XXXX).
+// Включает персистентную защиту от подбора в Keychain: после 3 неверных попыток
+// блокирует ввод на 120 секунд (не сбрасывается при закрытии окна).
 
 import SwiftUI
+import Combine
 
 public struct EmergencyRecoveryView: View {
     @Environment(\.dismiss) private var dismiss
     
+    private enum RecoveryMethod: String, CaseIterable {
+        case masterPin = "Мастер-PIN"
+        case recoveryKey = "Recovery Key"
+    }
+    
+    @State private var method: RecoveryMethod = .masterPin
     @State private var pin: String = ""
+    @State private var recoveryKeyInput: String = ""
     @State private var errorMessage: String?
     @State private var isSuccess = false
-    @State private var failedAttempts: Int = 0
     @State private var lockoutSecondsRemaining: Int = 0
-    @State private var isLockedOut: Bool = false
     
+    private let lockoutScope = "emergencyRecovery"
     private let maxAttempts = 3
+    private let lockoutDuration: TimeInterval = 120
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     
     public init() {}
     
+    private var isLockedOut: Bool {
+        lockoutSecondsRemaining > 0
+    }
+    
+    private var isConfigured: Bool {
+        EmergencyRecoveryService.shared.isRecoveryConfigured
+    }
+    
     public var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 24) {
                 
                 ZStack {
@@ -44,33 +61,76 @@ public struct EmergencyRecoveryView: View {
                         .font(.title2)
                         .fontWeight(.bold)
                     
-                    Text(isLockedOut ? "Слишком много неверных попыток ввода Мастер-PIN. Подождите окончания таймера." : "Используется при потере телефона опекуна. Введите 6-значный Мастер-PIN для немедленного снятия ограничений.")
+                    Text(subtitleText)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
                 
-                if isLockedOut {
+                if !isConfigured {
+                    VStack(spacing: 12) {
+                        Text("Экстренный Мастер-PIN и Recovery Key ещё не настроены опекуном.")
+                            .font(.callout)
+                            .foregroundColor(.orange)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        
+                        Text("Настроить их можно в Панели Опекуна → «Дополнительные опции».")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+                    Spacer()
+                } else if isLockedOut {
                     VStack(spacing: 8) {
                         Text("\(lockoutSecondsRemaining) сек.")
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .foregroundColor(.red)
+                            .monospacedDigit()
                         Text("Защита от несанкционированного доступа")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding()
+                    Spacer()
                 } else {
+                    Picker("Способ восстановления", selection: $method) {
+                        ForEach(RecoveryMethod.allCases, id: \.self) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 32)
+                    
                     VStack(spacing: 12) {
-                        SecureField("Введите 6-значный PIN", text: $pin)
-                            .keyboardType(.numberPad)
-                            .font(.title2)
-                            .multilineTextAlignment(.center)
-                            .frame(height: 54)
-                            .background(Color(uiColor: .secondarySystemBackground))
-                            .cornerRadius(14)
-                            .padding(.horizontal, 40)
+                        if method == .masterPin {
+                            SecureField("Введите 6-значный PIN", text: $pin)
+                                .keyboardType(.numberPad)
+                                .font(.title2)
+                                .multilineTextAlignment(.center)
+                                .frame(height: 54)
+                                .background(Color(uiColor: .secondarySystemBackground))
+                                .cornerRadius(14)
+                                .padding(.horizontal, 40)
+                                .onChange(of: pin) { newValue in
+                                    let digits = String(newValue.filter(\.isNumber).prefix(6))
+                                    if digits != newValue {
+                                        pin = digits
+                                    }
+                                }
+                        } else {
+                            TextField("FG-XXXX-XXXX-XXXX-XXXX", text: $recoveryKeyInput)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .font(.headline.monospaced())
+                                .multilineTextAlignment(.center)
+                                .frame(height: 54)
+                                .background(Color(uiColor: .secondarySystemBackground))
+                                .cornerRadius(14)
+                                .padding(.horizontal, 28)
+                        }
                         
                         if let error = errorMessage {
                             Text(error)
@@ -81,28 +141,18 @@ public struct EmergencyRecoveryView: View {
                     
                     Spacer()
                     
-                    Button(action: {
-                        if EmergencyRecoveryService.shared.verifyPin(pin) {
-                            _ = EmergencyRecoveryService.shared.performEmergencyUnlock()
-                            isSuccess = true
-                            failedAttempts = 0
-                        } else {
-                            failedAttempts += 1
-                            if failedAttempts >= maxAttempts {
-                                startLockout()
-                            } else {
-                                errorMessage = "Неверный Мастер-PIN (попытка \(failedAttempts) из \(maxAttempts))"
-                            }
-                        }
-                    }) {
+                    Button {
+                        attemptUnlock()
+                    } label: {
                         Text("Разблокировать устройство")
                             .font(.headline)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
-                            .background(Color.red)
+                            .background(canSubmit ? Color.red : Color.gray)
                             .cornerRadius(14)
                     }
+                    .disabled(!canSubmit)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 20)
                 }
@@ -114,27 +164,76 @@ public struct EmergencyRecoveryView: View {
                     Button("Закрыть") { dismiss() }
                 }
             }
+            .onAppear {
+                refreshLockoutState()
+            }
+            .onReceive(timer) { _ in
+                if lockoutSecondsRemaining > 0 {
+                    refreshLockoutState()
+                }
+            }
             .alert("Устройство разблокировано", isPresented: $isSuccess) {
                 Button("ОК") { dismiss() }
             } message: {
-                Text("Все блокировки FamilyGuard успешно сняты.")
+                Text("Все блокировки и расписания FamilyGuard успешно сняты.")
             }
         }
     }
     
-    private func startLockout() {
-        isLockedOut = true
-        lockoutSecondsRemaining = 120
-        errorMessage = nil
-        pin = ""
+    private var subtitleText: String {
+        if !isConfigured {
+            return "Экстренный доступ не активирован."
+        }
+        if isLockedOut {
+            return "Слишком много неверных попыток ввода. Подождите окончания таймера."
+        }
+        return "Используется при потере телефона опекуна. Введите 6-значный Мастер-PIN или аварийный ключ для немедленного снятия ограничений."
+    }
+    
+    private var canSubmit: Bool {
+        switch method {
+        case .masterPin:
+            return pin.count == 6
+        case .recoveryKey:
+            return !recoveryKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+    
+    private func refreshLockoutState() {
+        lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
+    }
+    
+    @MainActor
+    private func attemptUnlock() {
+        guard !isLockedOut else { return }
         
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            if lockoutSecondsRemaining > 1 {
-                lockoutSecondsRemaining -= 1
+        let isValid: Bool
+        switch method {
+        case .masterPin:
+            isValid = EmergencyRecoveryService.shared.verifyPin(pin)
+        case .recoveryKey:
+            isValid = EmergencyRecoveryService.shared.verifyRecoveryKey(recoveryKeyInput)
+        }
+        
+        if isValid {
+            SecurityService.shared.resetLockout(for: lockoutScope)
+            _ = EmergencyRecoveryService.shared.performEmergencyUnlock()
+            pin = ""
+            recoveryKeyInput = ""
+            errorMessage = nil
+            isSuccess = true
+        } else {
+            pin = ""
+            let result = SecurityService.shared.recordFailedAttempt(
+                for: lockoutScope,
+                maxAttempts: maxAttempts,
+                lockoutDuration: lockoutDuration
+            )
+            if result.isLockedOut {
+                lockoutSecondsRemaining = result.lockoutSeconds
+                errorMessage = nil
             } else {
-                timer.invalidate()
-                isLockedOut = false
-                failedAttempts = 0
+                errorMessage = "Неверные данные (попытка \(result.failedAttempts) из \(maxAttempts))"
             }
         }
     }

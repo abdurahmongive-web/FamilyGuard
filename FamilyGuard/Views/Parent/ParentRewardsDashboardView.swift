@@ -43,6 +43,8 @@ public struct ParentRewardsDashboardView: View {
                     ForEach(rewardService.chores) { chore in
                         ChoreRowView(chore: chore, onApprove: {
                             rewardService.approveChore(choreId: chore.id)
+                        }, onReject: {
+                            rewardService.rejectChore(choreId: chore.id)
                         }, onDelete: {
                             rewardService.deleteChore(choreId: chore.id)
                         })
@@ -61,6 +63,7 @@ public struct ParentRewardsDashboardView: View {
 private struct ChoreRowView: View {
     let chore: ChoreTask
     let onApprove: () -> Void
+    let onReject: () -> Void
     let onDelete: () -> Void
     
     var body: some View {
@@ -94,13 +97,24 @@ private struct ChoreRowView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 case .waitingApproval:
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("Ребёнок выполнил! 🎉")
                             .font(.caption)
                             .fontWeight(.bold)
                             .foregroundColor(.orange)
                         
                         Spacer()
+                        
+                        Button(action: onReject) {
+                            Text("Отклонить")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.red)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(Color.red.opacity(0.12))
+                                .cornerRadius(10)
+                        }
                         
                         Button(action: onApprove) {
                             Text("Одобрить и наградить")

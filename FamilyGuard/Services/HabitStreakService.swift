@@ -22,13 +22,32 @@ public final class HabitStreakService: ObservableObject {
     }
     
     public func recordCleanDay() {
-        streak.currentStreakDays += 1
+        let calendar = Calendar.current
+        if let lastDate = streak.lastRecordedDate {
+            if calendar.isDateInToday(lastDate) {
+                return
+            }
+            if calendar.isDateInYesterday(lastDate) {
+                streak.currentStreakDays += 1
+            } else {
+                streak.currentStreakDays = 1
+            }
+        } else {
+            streak.currentStreakDays = 1
+        }
+        
         if streak.currentStreakDays > streak.bestStreakDays {
             streak.bestStreakDays = streak.currentStreakDays
         }
         streak.lastRecordedDate = Date()
         
         // Открытие бейджей
+        if streak.currentStreakDays >= 1 && !streak.unlockedBadges.contains("first_step") {
+            streak.unlockedBadges.append("first_step")
+        }
+        if streak.currentStreakDays >= 3 && !streak.unlockedBadges.contains("three_days") {
+            streak.unlockedBadges.append("three_days")
+        }
         if streak.currentStreakDays >= 7 && !streak.unlockedBadges.contains("week_champion") {
             streak.unlockedBadges.append("week_champion")
         }
@@ -36,14 +55,20 @@ public final class HabitStreakService: ObservableObject {
         print("🔥 [HabitStreakService] Серия увеличена: \(streak.currentStreakDays) дней!")
     }
     
+    public func resetStreak() {
+        streak.currentStreakDays = 0
+        streak.lastRecordedDate = nil
+        saveStreak()
+    }
+    
     private func saveStreak() {
         if let data = try? JSONEncoder().encode(streak) {
-            UserDefaults.standard.set(data, forKey: storageKey)
+            AppGroupStorage.shared.saveHabitStreakData(data)
         }
     }
     
     private func loadStreak() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
+        guard let data = AppGroupStorage.shared.loadHabitStreakData() ?? UserDefaults.standard.data(forKey: storageKey),
               let loaded = try? JSONDecoder().decode(HabitStreak.self, from: data) else {
             return
         }

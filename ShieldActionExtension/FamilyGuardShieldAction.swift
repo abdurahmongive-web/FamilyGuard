@@ -23,11 +23,9 @@
 // ShieldActionDelegate определяет ПОВЕДЕНИЕ кнопок (что происходит при нажатии).
 // Это разделение на «представление» и «логику» — паттерн, типичный для Apple.
 
-import ManagedSettings      // Фреймворк управляемых настроек; предоставляет:
-                            // - ShieldActionDelegate (базовый класс, который мы наследуем)
-                            // - ShieldAction (перечисление действий: primaryButtonPressed, secondaryButtonPressed)
-                            // - ShieldActionResponse (перечисление ответов: .close, .defer, .none)
-                            // - ApplicationToken, WebDomainToken, ActivityCategoryToken (токены идентификации)
+import Foundation
+import ManagedSettings
+import UserNotifications
 
 // MARK: - FamilyGuardShieldAction
 
@@ -96,17 +94,9 @@ class FamilyGuardShieldAction: ShieldActionDelegate {
             completionHandler(.close)
 
         case .secondaryButtonPressed:
-            // Вторичная кнопка «Узнать больше» — откладываем действие.
-            //
-            // .defer оставляет щит на экране и НЕ закрывает приложение.
-            // Это используется как «мягкое» действие — мы как бы говорим ребёнку:
-            // «Это приложение заблокировано, и разблокировать его можно только
-            // через родительское приложение FamilyGuard.»
-            //
-            // В будущем здесь можно добавить логику:
-            // - Открыть deep link на экран с объяснением
-            // - Показать оставшееся время до разблокировки
-            // - Отправить запрос родителю на разблокировку
+            // Вторичная кнопка «Узнать больше» — отправляем информационное уведомление
+            // с подсказкой открыть FamilyGuard и оставляем щит активным (.defer).
+            notifyChildAboutRestriction()
             completionHandler(.defer)
 
         @unknown default:
@@ -152,8 +142,7 @@ class FamilyGuardShieldAction: ShieldActionDelegate {
             completionHandler(.close)
 
         case .secondaryButtonPressed:
-            // «Узнать больше» — оставляем щит на экране.
-            // Ребёнок видит информацию о блокировке, но не может обойти её.
+            notifyChildAboutRestriction()
             completionHandler(.defer)
 
         @unknown default:
@@ -193,12 +182,7 @@ class FamilyGuardShieldAction: ShieldActionDelegate {
             completionHandler(.close)
 
         case .secondaryButtonPressed:
-            // «Узнать больше» — щит остаётся. Мы НЕ разблокируем.
-            //
-            // ВАЖНО: Мы сознательно используем .defer вместо .none здесь.
-            // .defer сообщает системе, что мы «обработали» запрос, но решили
-            // оставить щит. .none означает «мы не знаем, что делать».
-            // Функционально разница минимальна, но .defer семантически точнее.
+            notifyChildAboutRestriction()
             completionHandler(.defer)
 
         @unknown default:
@@ -208,6 +192,23 @@ class FamilyGuardShieldAction: ShieldActionDelegate {
             // безопасное поведение по умолчанию.
             completionHandler(.none)
         }
+    }
+
+    private func notifyChildAboutRestriction() {
+        UserDefaults(suiteName: "group.com.familyguard.shared")?
+            .set(Date(), forKey: "familyguard.lastShieldInfoTapDate")
+
+        let content = UNMutableNotificationContent()
+        content.title = "Доступ ограничен FamilyGuard"
+        content.body = "Откройте приложение FamilyGuard, чтобы проверить расписание, оставшееся время или выполнить задание за бонусные минуты."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "familyguard-shield-info",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 }
 

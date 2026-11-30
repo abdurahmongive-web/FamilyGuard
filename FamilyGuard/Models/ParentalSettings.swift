@@ -23,7 +23,7 @@ public struct ParentalSettings: Codable {
     
     public init(
         isStudyFocusEnabled: Bool = false,
-        isQuickPasscodeEnabled: Bool = true,
+        isQuickPasscodeEnabled: Bool = false,
         quickPasscodeHash: String = "",
         isHabitStreakEnabled: Bool = true,
         weekendBonusMinutesForStreak: Int = 30

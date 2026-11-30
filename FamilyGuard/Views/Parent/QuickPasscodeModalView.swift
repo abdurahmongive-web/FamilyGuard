@@ -3,27 +3,37 @@
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Быстрый ввод родительского 4-значного кода прямо на детском устройстве.
-// Включает ЗАЩИТУ ОТ ПОДБОРА (Anti-Brute Force): после 3 неверных попыток
-// блокирует ввод на 60 секунд.
+// Код проверяется через Keychain + salted SHA-256 (SecurityService).
+// Включает персистентную защиту от подбора (после 3 неверных попыток
+// блокирует ввод на 60 секунд, не сбрасывается при закрытии окна).
 
 import SwiftUI
+import Combine
 
 public struct QuickPasscodeModalView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var enteredCode: String = ""
     @State private var isCodeValid = false
     @State private var errorMessage: String?
-    @State private var failedAttempts: Int = 0
     @State private var lockoutSecondsRemaining: Int = 0
-    @State private var isLockedOut: Bool = false
     
-    private let correctCode = "1234"
+    private let lockoutScope = "quickPasscode"
     private let maxAttempts = 3
+    private let lockoutDuration: TimeInterval = 60
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     
     public init() {}
     
+    private var isLockedOut: Bool {
+        lockoutSecondsRemaining > 0
+    }
+    
+    private var isConfigured: Bool {
+        SecurityService.shared.hasQuickPasscode
+    }
+    
     public var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 24) {
                 
                 ZStack {
@@ -41,26 +51,31 @@ public struct QuickPasscodeModalView: View {
                         .font(.title2)
                         .fontWeight(.bold)
                     
-                    Text(isLockedOut ? "Слишком много неверных попыток. Подождите окончания таймера." : "Введите 4-значный код опекуна для быстрого управления на этом устройстве")
+                    Text(headerSubtitle)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
                 
-                if isLockedOut {
-                    // Таймер блокировки от подбора
+                if !isConfigured {
+                    Text("Опекун ещё не задал 4-значный код в разделе «Дополнительные опции».")
+                        .font(.callout)
+                        .foregroundColor(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                } else if isLockedOut {
                     VStack(spacing: 8) {
                         Text("\(lockoutSecondsRemaining) сек.")
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .foregroundColor(.red)
+                            .monospacedDigit()
                         Text("Защита от подбора активна")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding()
                 } else if !isCodeValid {
-                    // Поле ввода 4 цифр
                     SecureField("••••", text: $enteredCode)
                         .keyboardType(.numberPad)
                         .font(.system(size: 32, weight: .bold))
@@ -69,20 +84,12 @@ public struct QuickPasscodeModalView: View {
                         .background(Color(uiColor: .secondarySystemBackground))
                         .cornerRadius(12)
                         .onChange(of: enteredCode) { newValue in
-                            if newValue.count == 4 {
-                                if newValue == correctCode {
-                                    isCodeValid = true
-                                    errorMessage = nil
-                                    failedAttempts = 0
-                                } else {
-                                    failedAttempts += 1
-                                    enteredCode = ""
-                                    if failedAttempts >= maxAttempts {
-                                        startLockout()
-                                    } else {
-                                        errorMessage = "Неверный код (попытка \(failedAttempts) из \(maxAttempts))"
-                                    }
-                                }
+                            let digitsOnly = String(newValue.filter(\.isNumber).prefix(4))
+                            if digitsOnly != newValue {
+                                enteredCode = digitsOnly
+                            }
+                            if digitsOnly.count == 4 {
+                                verifyCode(digitsOnly)
                             }
                         }
                     
@@ -92,7 +99,6 @@ public struct QuickPasscodeModalView: View {
                             .foregroundColor(.red)
                     }
                 } else {
-                    // Варианты добавления времени
                     VStack(spacing: 12) {
                         Text("Выберите действие:")
                             .font(.headline)
@@ -149,21 +155,49 @@ public struct QuickPasscodeModalView: View {
                     Button("Отмена") { dismiss() }
                 }
             }
+            .onAppear {
+                refreshLockoutState()
+            }
+            .onReceive(timer) { _ in
+                if lockoutSecondsRemaining > 0 {
+                    refreshLockoutState()
+                }
+            }
         }
     }
     
-    private func startLockout() {
-        isLockedOut = true
-        lockoutSecondsRemaining = 60
-        errorMessage = nil
-        
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            if lockoutSecondsRemaining > 1 {
-                lockoutSecondsRemaining -= 1
+    private var headerSubtitle: String {
+        if !isConfigured {
+            return "Быстрый родительский код не настроен"
+        }
+        if isLockedOut {
+            return "Слишком много неверных попыток. Подождите окончания таймера."
+        }
+        return "Введите 4-значный код опекуна для быстрого управления на этом устройстве"
+    }
+    
+    private func refreshLockoutState() {
+        lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
+    }
+    
+    private func verifyCode(_ code: String) {
+        guard !isLockedOut else { return }
+        if SecurityService.shared.verifyQuickPasscode(code) {
+            SecurityService.shared.resetLockout(for: lockoutScope)
+            isCodeValid = true
+            errorMessage = nil
+        } else {
+            enteredCode = ""
+            let result = SecurityService.shared.recordFailedAttempt(
+                for: lockoutScope,
+                maxAttempts: maxAttempts,
+                lockoutDuration: lockoutDuration
+            )
+            if result.isLockedOut {
+                lockoutSecondsRemaining = result.lockoutSeconds
+                errorMessage = nil
             } else {
-                timer.invalidate()
-                isLockedOut = false
-                failedAttempts = 0
+                errorMessage = "Неверный код (попытка \(result.failedAttempts) из \(maxAttempts))"
             }
         }
     }

@@ -4,10 +4,10 @@
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Главная панель управления Опекуна.
 // Включает:
-// 1. Мгновенную блокировку (Block Now / All Access Blocked)
+// 1. Мгновенную блокировку (Block Now / All Access Blocked) с проверкой выбора
 // 2. Кнопку продления времени (+15м, +30м, +1ч, +2-3ч, Снять лимит)
 // 3. Тумблер пропуска ночного режима на сегодня
-// 4. Управление приложениями, лимитами и расписаниями
+// 4. Управление приложениями, лимитами, расписаниями, статистикой и опциями безопасности
 
 import SwiftUI
 import FamilyControls
@@ -18,11 +18,12 @@ public struct ParentDashboardView: View {
     
     @State private var showAppPicker = false
     @State private var showExtraTimeSheet = false
+    @State private var showEmptySelectionAlert = false
     
     public init() {}
     
     public var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
                     
@@ -30,11 +31,14 @@ public struct ParentDashboardView: View {
                     BlockControlCard(
                         isBlocked: managedSettingsService.isBlockNowActive,
                         isLimitSuspended: managedSettingsService.isDailyLimitSuspendedToday,
+                        bonusMinutes: managedSettingsService.bonusTimeRemainingMinutes,
                         onToggleBlock: {
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
-                            } else {
+                            } else if familyControlsService.hasSelection {
                                 managedSettingsService.blockNow(selection: familyControlsService.activitySelection)
+                            } else {
+                                showEmptySelectionAlert = true
                             }
                         },
                         onGrantExtraTime: {
@@ -55,7 +59,7 @@ public struct ParentDashboardView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Выбранные приложения")
                                 .font(.headline)
-                            Text("\(familyControlsService.activitySelection.applicationTokens.count) приложений, \(familyControlsService.activitySelection.categoryTokens.count) категорий")
+                            Text(selectionSummaryText)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -71,7 +75,7 @@ public struct ParentDashboardView: View {
                     .background(Color(uiColor: .secondarySystemGroupedBackground))
                     .cornerRadius(16)
                     
-                    // 4. Меню настроек (Лимиты, Расписания, Защита от удаления)
+                    // 4. Меню настроек
                     VStack(spacing: 12) {
                         NavigationLink(destination: LimitListView()) {
                             ActionRow(
@@ -79,6 +83,24 @@ public struct ParentDashboardView: View {
                                 color: .orange,
                                 title: "Дневные лимиты",
                                 subtitle: "Порог времени на день"
+                            )
+                        }
+                        
+                        NavigationLink(destination: ScheduleListView()) {
+                            ActionRow(
+                                icon: "calendar.badge.clock",
+                                color: .indigo,
+                                title: "Расписания",
+                                subtitle: "Сон, школа, уроки"
+                            )
+                        }
+                        
+                        NavigationLink(destination: StatisticsView()) {
+                            ActionRow(
+                                icon: "chart.bar.xaxis",
+                                color: .blue,
+                                title: "Статистика и правила",
+                                subtitle: "Активные лимиты и отчёты"
                             )
                         }
                         
@@ -95,17 +117,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "slider.horizontal.3",
                                 color: .purple,
-                                title: "Дополнительные опции",
-                                subtitle: "Учёба, быстрый код, серии привычек"
-                            )
-                        }
-                        
-                        NavigationLink(destination: ScheduleListView()) {
-                            ActionRow(
-                                icon: "calendar.badge.clock",
-                                color: .indigo,
-                                title: "Расписания",
-                                subtitle: "Сон, школа, уроки"
+                                title: "Безопасность и опции",
+                                subtitle: "PIN-коды, Мастер-PIN, фокус, серии"
                             )
                         }
                         
@@ -147,7 +160,6 @@ public struct ParentDashboardView: View {
                         .cornerRadius(14)
                     }
                     
-                    // Баннер рекламы (бесплатная модель)
                     BannerView()
                         .frame(height: 50)
                         .padding(.top, 10)
@@ -158,29 +170,70 @@ public struct ParentDashboardView: View {
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Панель Опекуна")
             .sheet(isPresented: $showAppPicker) {
-                AppPickerView(selection: $familyControlsService.activitySelection)
+                NavigationStack {
+                    AppPickerView(selection: $familyControlsService.activitySelection)
+                        .navigationTitle("Выбор приложений")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Готово") {
+                                    showAppPicker = false
+                                }
+                                .fontWeight(.semibold)
+                            }
+                        }
+                }
             }
             .sheet(isPresented: $showExtraTimeSheet) {
                 GrantExtraTimeSheet()
             }
+            .alert("Выберите приложения", isPresented: $showEmptySelectionAlert) {
+                Button("Выбрать") {
+                    showAppPicker = true
+                }
+                Button("Отмена", role: .cancel) { }
+            } message: {
+                Text("Чтобы активировать мгновенную блокировку, сначала выберите хотя бы одно приложение, категорию или сайт.")
+            }
         }
+    }
+    
+    private var selectionSummaryText: String {
+        let apps = familyControlsService.activitySelection.applicationTokens.count
+        let cats = familyControlsService.activitySelection.categoryTokens.count
+        let webs = familyControlsService.activitySelection.webDomainTokens.count
+        return "\(apps) приложений, \(cats) категорий, \(webs) сайтов"
     }
 }
 
 private struct BlockControlCard: View {
     let isBlocked: Bool
     let isLimitSuspended: Bool
+    let bonusMinutes: Int
     let onToggleBlock: () -> Void
     let onGrantExtraTime: () -> Void
+    
+    private var statusTitle: String {
+        if isBlocked { return "ALL ACCESS BLOCKED" }
+        if isLimitSuspended { return "ЛИМИТ СНЯТ НА СЕГОДНЯ" }
+        if bonusMinutes > 0 { return "БОНУСНОЕ ВРЕМЯ: +\(bonusMinutes) МИН" }
+        return "ДОСТУП РАЗРЕШЁН"
+    }
+    
+    private var statusColor: Color {
+        if isBlocked { return .red }
+        if isLimitSuspended || bonusMinutes > 0 { return .green }
+        return .blue
+    }
     
     var body: some View {
         VStack(spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(isBlocked ? "ALL ACCESS BLOCKED" : (isLimitSuspended ? "ЛИМИТ СНЯТ НА СЕГОДНЯ" : "ДОСТУП РАЗРЕШЁН"))
+                    Text(statusTitle)
                         .font(.caption)
                         .fontWeight(.bold)
-                        .foregroundColor(isBlocked ? .red : (isLimitSuspended ? .green : .blue))
+                        .foregroundColor(statusColor)
                     
                     Text(isBlocked ? "Устройство заблокировано" : "Приложения активны")
                         .font(.title3)
@@ -195,7 +248,6 @@ private struct BlockControlCard: View {
             }
             
             HStack(spacing: 12) {
-                // Кнопка переключения блокировки
                 Button(action: onToggleBlock) {
                     Text(isBlocked ? "Разблокировать" : "Заблокировать сейчас")
                         .font(.subheadline)
@@ -207,7 +259,6 @@ private struct BlockControlCard: View {
                         .cornerRadius(12)
                 }
                 
-                // Кнопка добавления времени
                 Button(action: onGrantExtraTime) {
                     HStack(spacing: 4) {
                         Image(systemName: "plus.circle.fill")

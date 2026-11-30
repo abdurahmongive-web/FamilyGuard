@@ -94,6 +94,9 @@ extension ManagedSettingsStore.Name {
     
     /// Хранилище для защитных настроек (запрет удаления приложений и т.д.)
     static let protection = Self("com.familyguard.store.protection")
+
+    /// Хранилище для режима фокуса на учёбе
+    static let studyFocus = Self("com.familyguard.store.studyFocus")
 }
 
 // MARK: - UserDefaults Keys
@@ -116,11 +119,37 @@ enum StorageKeys {
     static let isBlockNowActive = "familyguard.isBlockNowActive"
     
     /// Настройки лимитов (массив лимитов в формате Data)
-    static let limitsConfiguration = "familyguard.limitsConfiguration"
+    static let limitsConfiguration = "familyguard.limitsConfig"
     
     /// Настройки расписаний (массив расписаний в формате Data)
-    static let schedulesConfiguration = "familyguard.schedulesConfiguration"
+    static let schedulesConfiguration = "familyguard.schedulesConfig"
     
     /// Включена ли защита от действий ребёнка (denyAppRemoval и т.д.)
     static let childProtectionEnabled = "familyguard.childProtectionEnabled"
+
+    /// Отключён ли ночной режим на эту ночь
+    static let isBedtimeSuspendedTonight = "familyguard.isBedtimeSuspendedTonight"
+    static let bedtimeSuspendedDate = "familyguard.bedtimeSuspendedDate"
+
+    /// Снят ли дневной лимит на сегодня
+    static let isDailyLimitSuspendedToday = "familyguard.isDailyLimitSuspendedToday"
+    static let dailyLimitSuspendedDate = "familyguard.dailyLimitSuspendedDate"
+
+    /// Был ли достигнут дневной лимит сегодня
+    static let isDailyLimitReachedToday = "familyguard.isDailyLimitReachedToday"
+    static let dailyLimitReachedDate = "familyguard.dailyLimitReachedDate"
+
+    /// Время окончания бонусного времени
+    static let bonusTimeExpiration = "familyguard.bonusTimeExpiration"
+    static let bonusShouldReapplyDailyLimit = "familyguard.bonusShouldReapplyDailyLimit"
+
+    /// Идентификаторы активных расписаний и сработавших лимитов
+    static let activeScheduleIDs = "familyguard.activeScheduleIDs"
+    static let reachedLimitIDs = "familyguard.reachedLimitIDs"
+    static let reachedLimitIDsDate = "familyguard.reachedLimitIDsDate"
+
+    /// Дополнительные настройки опекуна, задания и серия привычек
+    static let parentalSettings = "familyguard.parentalSettings"
+    static let choresList = "familyguard.choresList"
+    static let habitStreak = "familyguard.habitStreak"
 }

@@ -284,6 +284,31 @@ struct BlockNowView: View {
                         .fill(Color(.secondarySystemBackground))
                 )
             }
+            
+            // ─── Список выбранных веб-доменов ───
+            
+            if !selection.webDomainTokens.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Selected Web Domains")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    
+                    ForEach(Array(selection.webDomainTokens), id: \.self) { token in
+                        HStack {
+                            Label(token)
+                                .font(.callout)
+                            
+                            Spacer()
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .padding()
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(.secondarySystemBackground))
+                )
+            }
         }
         
         // ─── Большая красная кнопка "Block Now" ───
@@ -323,13 +348,17 @@ struct BlockNowView: View {
         }
         /// Кнопка неактивна, если ничего не выбрано.
         /// Нет смысла блокировать пустой список — ничего не произойдёт.
-        .disabled(selection.applicationTokens.isEmpty && selection.categoryTokens.isEmpty)
+        .disabled(!hasSelection)
         /// Уменьшаем прозрачность, когда кнопка неактивна,
         /// чтобы визуально показать, что она disabled.
-        .opacity(
-            (selection.applicationTokens.isEmpty && selection.categoryTokens.isEmpty) ? 0.5 : 1.0
-        )
+        .opacity(hasSelection ? 1.0 : 0.5)
         .buttonStyle(.plain)
+    }
+
+    private var hasSelection: Bool {
+        !selection.applicationTokens.isEmpty ||
+        !selection.categoryTokens.isEmpty ||
+        !selection.webDomainTokens.isEmpty
     }
     
     // MARK: - Blocked State View (Экран "Заблокировано")

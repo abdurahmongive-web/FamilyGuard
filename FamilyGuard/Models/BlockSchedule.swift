@@ -132,6 +132,53 @@ struct BlockSchedule: Codable, Identifiable {
     var activityName: DeviceActivityName {
         .custom(id.uuidString)
     }
+
+    /// Есть ли хотя бы один выбранный элемент (приложение, категория или веб-домен).
+    var hasSelection: Bool {
+        !selection.applicationTokens.isEmpty ||
+        !selection.categoryTokens.isEmpty ||
+        !selection.webDomainTokens.isEmpty
+    }
+
+    /// Длительность расписания в минутах (с учётом перехода через полночь).
+    var durationMinutes: Int {
+        let startTotal = startHour * 60 + startMinute
+        let endTotal = endHour * 60 + endMinute
+        return (endTotal - startTotal + 1440) % 1440
+    }
+
+    /// Apple DeviceActivitySchedule требует ненулевой интервал минимум 15 минут.
+    var isValidInterval: Bool {
+        (startHour != endHour || startMinute != endMinute) && durationMinutes >= 15
+    }
+
+    /// Определяет, относится ли расписание к ночному режиму (сну).
+    var isBedtime: Bool {
+        let lower = name.lowercased()
+        if lower.contains("bedtime") || lower.contains("sleep") || lower.contains("сон") || lower.contains("ноч") {
+            return true
+        }
+        return startHour >= 20 && endHour <= 10 && startHour > endHour
+    }
+
+    /// Проверяет, активно ли расписание в указанный момент времени.
+    func isCurrentlyActive(at date: Date = Date()) -> Bool {
+        guard isEnabled else { return false }
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: date)
+        let currentMinute = calendar.component(.minute, from: date)
+        let currentTotal = currentHour * 60 + currentMinute
+        let startTotal = startHour * 60 + startMinute
+        let endTotal = endHour * 60 + endMinute
+
+        if startTotal < endTotal {
+            return currentTotal >= startTotal && currentTotal < endTotal
+        } else if startTotal > endTotal {
+            return currentTotal >= startTotal || currentTotal < endTotal
+        } else {
+            return false
+        }
+    }
 }
 
 // MARK: - Preset Schedules (Шаблоны расписаний)

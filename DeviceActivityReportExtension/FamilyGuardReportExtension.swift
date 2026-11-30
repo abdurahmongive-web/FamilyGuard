@@ -175,6 +175,9 @@ struct AppUsageItem: Identifiable {
     /// Форматирование аналогично totalDuration в ActivityReportModel.
     let duration: String
 
+    /// Числовая длительность в секундах для точной сортировки по убыванию.
+    let durationSeconds: TimeInterval
+
     /// Непрозрачный токен приложения для отображения его ИКОНКИ.
     ///
     /// `ApplicationToken` — это opaque token (непрозрачный токен) от Apple.
@@ -245,95 +248,63 @@ struct TotalActivityReportScene: DeviceActivityReportScene {
     ///
     /// ЗАМЕТКА: Этот метод помечен `async`, потому что DeviceActivityResults
     /// является AsyncSequence — его элементы «прибывают» асинхронно.
+    private enum AppMapKey: Hashable {
+        case token(ApplicationToken)
+        case named(String)
+        case anonymous(Int)
+    }
+
     func makeConfiguration(
         representing data: DeviceActivityResults<DeviceActivityData>
     ) async -> ActivityReportModel {
 
-        // Общее время использования устройства в секундах.
-        //
-        // TimeInterval — это typealias для Double, представляющий время в секундах.
-        // Мы накапливаем его, суммируя время каждого приложения.
         var totalSeconds: TimeInterval = 0
+        var appUsageMap: [AppMapKey: (name: String, duration: TimeInterval, token: ApplicationToken?)] = [:]
+        var nextAnonymousIndex = 0
 
-        // Словарь для агрегации времени по приложениям.
-        //
-        // Ключ: Название приложения (String)
-        // Значение: Кортеж (tuple) из суммарного времени и токена
-        //
-        // Зачем словарь? Одно и то же приложение может встретиться
-        // в нескольких сегментах/категориях. Словарь позволяет
-        // суммировать время для каждого приложения.
-        //
-        // Пример: YouTube может быть в сегменте "утро" (30 мин) и "вечер" (45 мин).
-        // Словарь агрегирует: "YouTube" → 75 мин.
-        var appUsageMap: [String: (duration: TimeInterval, token: ApplicationToken?)] = [:]
-
-        // Итерируем по «сырым» данным Apple.
-        //
-        // `for await` — синтаксис Swift для итерации по AsyncSequence.
-        // AsyncSequence — это последовательность, элементы которой «прибывают»
-        // асинхронно (по мере готовности). Аналог Observable в RxSwift
-        // или Publisher в Combine.
-        //
-        // `data` содержит данные за один или несколько дней/периодов.
-        // Каждый `activityData` — это данные за один конкретный период.
         for await activityData in data {
-
-            // Получаем сегменты активности из данных текущего периода.
-            //
-            // `activitySegments` — это AsyncSequence сегментов.
-            // Сегмент — это непрерывный период использования устройства
-            // (например, «с 9:00 до 10:30» — один сегмент).
-            // Между сегментами устройство было в режиме сна / не использовалось.
             for await segment in activityData.activitySegments {
+                // Используем суммарную длительность сегмента от Apple без двойного учёта пересекающихся категорий
+                totalSeconds += segment.totalActivityDuration
+                var seenTokensInSegment = Set<ApplicationToken>()
 
-                // Итерируем по КАТЕГОРИЯМ приложений внутри сегмента.
-                //
-                // `categories` — AsyncSequence категорий.
-                // Категория — это группировка Apple (например, "Games", "Social Networking").
-                // Внутри каждой категории — список конкретных приложений.
                 for await category in segment.categories {
-
-                    // Итерируем по ПРИЛОЖЕНИЯМ внутри категории.
-                    //
-                    // `applications` — AsyncSequence приложений.
-                    // Каждый `app` содержит:
-                    // - application.localizedDisplayName — название
-                    // - application.token — токен для иконки
-                    // - totalActivityDuration — суммарное время использования
                     for await app in category.applications {
-
-                        // Получаем название приложения.
-                        // Если имя недоступно (nil), используем placeholder.
-                        let appName = app.application.localizedDisplayName ?? "Неизвестное приложение"
-
-                        // Получаем время использования этого приложения В ЭТОМ СЕГМЕНТЕ.
-                        //
-                        // `totalActivityDuration` — это TimeInterval (Double в секундах).
-                        // Это время, которое пользователь провёл в приложении
-                        // в рамках текущего сегмента.
-                        let appDuration = app.totalActivityDuration
-
-                        // Агрегируем время в словаре.
-                        //
-                        // Если приложение уже есть в словаре, прибавляем время.
-                        // Если нет — создаём новую запись.
-                        if let existing = appUsageMap[appName] {
-                            // Приложение уже встречалось ранее — суммируем время.
-                            appUsageMap[appName] = (
-                                duration: existing.duration + appDuration,
-                                token: existing.token ?? app.application.token
-                            )
-                        } else {
-                            // Первая встреча с этим приложением — создаём запись.
-                            appUsageMap[appName] = (
-                                duration: appDuration,
-                                token: app.application.token
-                            )
+                        let token = app.application.token
+                        if let token = token {
+                            if seenTokensInSegment.contains(token) {
+                                continue
+                            }
+                            seenTokensInSegment.insert(token)
                         }
 
-                        // Прибавляем время этого приложения к общему счётчику.
-                        totalSeconds += appDuration
+                        let displayName = app.application.localizedDisplayName
+                        let appName = displayName ?? "Неизвестное приложение"
+                        let appDuration = app.totalActivityDuration
+
+                        let key: AppMapKey
+                        if let token = token {
+                            key = .token(token)
+                        } else if let displayName = displayName {
+                            key = .named(displayName)
+                        } else {
+                            key = .anonymous(nextAnonymousIndex)
+                            nextAnonymousIndex += 1
+                        }
+
+                        if let existing = appUsageMap[key] {
+                            appUsageMap[key] = (
+                                name: existing.name,
+                                duration: existing.duration + appDuration,
+                                token: existing.token ?? token
+                            )
+                        } else {
+                            appUsageMap[key] = (
+                                name: appName,
+                                duration: appDuration,
+                                token: token
+                            )
+                        }
                     }
                 }
             }
@@ -341,35 +312,20 @@ struct TotalActivityReportScene: DeviceActivityReportScene {
 
         // MARK: Формирование результата
 
-        // Преобразуем словарь в массив AppUsageItem для отображения в списке.
-        //
-        // .map { ... } — трансформирует каждый элемент словаря в AppUsageItem.
-        // .sorted { ... } — сортирует по убыванию времени (наиболее используемые первыми).
-        //
-        // Dictionary.map возвращает массив, где каждый элемент — результат
-        // применения замыкания к паре (key, value) из словаря.
-        let appItems: [AppUsageItem] = appUsageMap
-            .map { (name, usage) in
+        let appItems: [AppUsageItem] = appUsageMap.values
+            .map { usage in
                 AppUsageItem(
-                    name: name,
-                    duration: formatDuration(usage.duration),   // Форматируем секунды в строку
+                    name: usage.name,
+                    duration: formatDuration(usage.duration),
+                    durationSeconds: usage.duration,
                     token: usage.token
                 )
             }
-            // Сортировка по убыванию длительности.
-            // Парсим длительность обратно для сортировки (используем исходные данные).
-            .sorted { item1, item2 in
-                // Сортируем по имени, если длительности равны (стабильная сортировка).
-                // В реальности лучше сортировать по числовому значению duration,
-                // но у нас оно уже отформатировано в строку. Для корректной
-                // сортировки мы полагаемся на порядок элементов в словаре.
-                item1.duration > item2.duration
-            }
+            .sorted { $0.durationSeconds > $1.durationSeconds }
 
-        // Создаём и возвращаем финальную модель отчёта.
         return ActivityReportModel(
-            totalDuration: formatDuration(totalSeconds),    // "2ч 34м"
-            appItems: appItems                               // Отсортированный список приложений
+            totalDuration: formatDuration(totalSeconds),
+            appItems: appItems
         )
     }
 

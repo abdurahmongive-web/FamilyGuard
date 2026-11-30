@@ -2,29 +2,15 @@
 // FamilyGuard
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
-// Этот сервис управляет РАСПИСАНИЯМИ и МОНИТОРИНГОМ.
-//
-// Он говорит Apple: "Следи за использованием YouTube.
-// Когда ребёнок использует его 60 минут — сообщи мне."
-//
-// Apple потом вызывает DeviceActivityMonitor Extension
-// (отдельный файл в отдельном target) с уведомлением.
-//
-// ВАЖНО: Этот сервис НЕ следит за использованием сам!
-// Он только СОЗДАЁТ правила мониторинга.
-// Apple система следит за использованием в фоне.
-// Наше расширение (DeviceActivityMonitor) получает уведомления.
-//
-// АНАЛОГИЯ:
-// Этот сервис — как будильник. Ты ставишь время (createSchedule),
-// но за отсчётом следит часы (Apple система).
-// Когда время приходит — звонит будильник (DeviceActivityMonitor Extension).
+// Этот сервис управляет РАСПИСАНИЯМИ и МОНИТОРИНГОМ через DeviceActivityCenter.
+// Проверяет ограничения Apple (минимум 15 минут интервала, start != end,
+// не более 20 активных мониторингов) и сообщает об ошибках в UI.
 
 import Foundation
+import Combine
 import DeviceActivity
 import FamilyControls
 
-/// Сервис управления расписаниями и мониторингом DeviceActivity.
 @MainActor
 final class DeviceActivityService: ObservableObject {
     
@@ -32,139 +18,135 @@ final class DeviceActivityService: ObservableObject {
     
     static let shared = DeviceActivityService()
     
+    // MARK: - Constants
+    
+    private let maxSimultaneousActivities = 20
+    
     // MARK: - Properties
     
-    /// DeviceActivityCenter — главный API Apple для управления мониторингом.
-    /// Через него мы создаём, запускаем и останавливаем мониторинг.
     private let center = DeviceActivityCenter()
     
-    /// Список активных мониторингов (для отображения в UI).
     @Published var activeMonitorings: [String] = []
-    
-    /// Текст ошибки.
     @Published var errorMessage: String?
     
     // MARK: - Init
     
     private init() {
-        updateActiveMonitorings()
+        refreshActiveMonitorings()
     }
     
-    // MARK: - Daily Limit Monitoring (Мониторинг дневных лимитов)
+    // MARK: - Daily Limit Monitoring
     
-    /// Запускает мониторинг дневного лимита.
-    ///
-    /// Что делает:
-    /// 1. Создаёт расписание на весь день (00:00 — 23:59)
-    /// 2. Внутри расписания создаёт "событие": когда суммарное использование
-    ///    выбранных приложений достигнет N минут — сработает уведомление
-    /// 3. DeviceActivityMonitor Extension получит вызов eventDidReachThreshold()
-    ///
-    /// - Parameters:
-    ///   - limit: Настройки лимита (какие приложения, сколько минут)
-    func startDailyLimitMonitoring(for limit: AppLimit) {
+    @discardableResult
+    func startDailyLimitMonitoring(for limit: AppLimit) -> Bool {
+        errorMessage = nil
+        
         guard limit.isEnabled else {
             print("ℹ️ [DeviceActivityService] Лимит '\(limit.name)' отключён, пропускаем")
-            return
+            return false
         }
         
         guard limit.hasSelection else {
-            print("⚠️ [DeviceActivityService] Лимит '\(limit.name)' не имеет выбранных приложений")
-            return
+            errorMessage = "Limit '\(limit.name)' has no selected apps, categories, or websites."
+            return false
         }
         
-        // Расписание на весь день с повтором.
-        // intervalStart: 00:00 — начало дня
-        // intervalEnd: 23:59 — конец дня
-        // repeats: true — каждый день заново
+        guard limit.minutesPerDay > 0 else {
+            errorMessage = "Limit '\(limit.name)' must be greater than 0 minutes."
+            return false
+        }
+        
+        let activityName = DeviceActivityName("com.familyguard.limit.\(limit.id.uuidString)")
+        let existingActivities = center.activities
+        if !existingActivities.contains(activityName) && existingActivities.count >= maxSimultaneousActivities {
+            errorMessage = "Maximum limit of \(maxSimultaneousActivities) active DeviceActivity schedules reached. Disable or delete an existing rule first."
+            return false
+        }
+        
         let schedule = DeviceActivitySchedule(
             intervalStart: DateComponents(hour: 0, minute: 0),
             intervalEnd: DateComponents(hour: 23, minute: 59),
             repeats: true
         )
         
-        // Событие: когда суммарное использование достигнет лимита.
-        //
-        // Например, если limit.minutesPerDay = 60:
-        // Apple будет считать: YouTube 20 мин + YouTube 15 мин + YouTube 25 мин = 60 мин
-        // → eventDidReachThreshold() в DeviceActivityMonitor Extension
         let limitEvent = DeviceActivityEvent(
             applications: limit.selection.applicationTokens,
             categories: limit.selection.categoryTokens,
             webDomains: limit.selection.webDomainTokens,
-            threshold: limit.thresholdDateComponents // Например: DateComponents(hour: 1)
+            threshold: limit.thresholdDateComponents
         )
         
-        // Событие-предупреждение: за 10 минут до лимита.
-        // Это позволяет показать ребёнку: "Осталось 10 минут!"
-        let warningMinutes = max(limit.minutesPerDay - 10, 1) // Минимум 1 минута
-        let warningEvent = DeviceActivityEvent(
-            applications: limit.selection.applicationTokens,
-            categories: limit.selection.categoryTokens,
-            webDomains: limit.selection.webDomainTokens,
-            threshold: DateComponents(
-                hour: warningMinutes / 60,
-                minute: warningMinutes % 60
+        var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [
+            .dailyLimitReached: limitEvent
+        ]
+        
+        // Предупреждение за 10 минут добавляем только если лимит строго больше 10 минут
+        if limit.minutesPerDay > 10 {
+            let warningMinutes = limit.minutesPerDay - 10
+            let warningEvent = DeviceActivityEvent(
+                applications: limit.selection.applicationTokens,
+                categories: limit.selection.categoryTokens,
+                webDomains: limit.selection.webDomainTokens,
+                threshold: DateComponents(
+                    hour: warningMinutes / 60,
+                    minute: warningMinutes % 60
+                )
             )
-        )
-        
-        // Имя мониторинга — уникальное для каждого лимита
-        let activityName = DeviceActivityName("com.familyguard.limit.\(limit.id.uuidString)")
+            events[.dailyLimitWarning] = warningEvent
+        }
         
         do {
-            // Запускаем мониторинг!
-            // Apple начнёт следить за использованием в фоне.
             try center.startMonitoring(
                 activityName,
                 during: schedule,
-                events: [
-                    .dailyLimitReached: limitEvent,
-                    .dailyLimitWarning: warningEvent
-                ]
+                events: events
             )
             
-            print("✅ [DeviceActivityService] Мониторинг лимита '\(limit.name)' запущен")
-            print("   Лимит: \(limit.formattedLimit)")
-            updateActiveMonitorings()
-            
+            print("✅ [DeviceActivityService] Мониторинг лимита '\(limit.name)' запущен (\(limit.formattedLimit))")
+            refreshActiveMonitorings()
+            return true
         } catch {
             print("❌ [DeviceActivityService] Ошибка запуска мониторинга: \(error)")
             errorMessage = "Failed to start monitoring for '\(limit.name)': \(error.localizedDescription)"
+            return false
         }
     }
     
-    /// Останавливает мониторинг конкретного лимита.
     func stopDailyLimitMonitoring(for limit: AppLimit) {
         let activityName = DeviceActivityName("com.familyguard.limit.\(limit.id.uuidString)")
         center.stopMonitoring([activityName])
         
         print("⏹️ [DeviceActivityService] Мониторинг лимита '\(limit.name)' остановлен")
-        updateActiveMonitorings()
+        refreshActiveMonitorings()
     }
     
-    // MARK: - Schedule Monitoring (Мониторинг расписаний)
+    // MARK: - Schedule Monitoring
     
-    /// Запускает мониторинг расписания.
-    ///
-    /// Что делает:
-    /// 1. Создаёт DeviceActivitySchedule с временем начала и конца
-    /// 2. Когда наступает время начала → intervalDidStart() в Extension
-    /// 3. Extension применяет shield через ManagedSettingsStore
-    /// 4. Когда наступает время конца → intervalDidEnd() в Extension
-    /// 5. Extension снимает shield
-    ///
-    /// Пример: "Школа" 08:00–14:00
-    /// - В 08:00 Apple вызывает intervalDidStart() → игры блокируются
-    /// - В 14:00 Apple вызывает intervalDidEnd() → игры разблокируются
-    ///
-    /// - Parameter schedule: Настройки расписания
-    func startScheduleMonitoring(for schedule: BlockSchedule) {
+    @discardableResult
+    func startScheduleMonitoring(for schedule: BlockSchedule) -> Bool {
+        errorMessage = nil
+        
         guard schedule.isEnabled else {
             print("ℹ️ [DeviceActivityService] Расписание '\(schedule.name)' отключено")
-            return
+            return false
         }
         
-        // Создаём DeviceActivitySchedule из нашей модели
+        guard schedule.hasSelection else {
+            errorMessage = "Schedule '\(schedule.name)' has no selected apps, categories, or websites."
+            return false
+        }
+        
+        guard schedule.isValidInterval else {
+            errorMessage = "Schedule '\(schedule.name)' must be at least 15 minutes long and have different start and end times."
+            return false
+        }
+        
+        let existingActivities = center.activities
+        if !existingActivities.contains(schedule.activityName) && existingActivities.count >= maxSimultaneousActivities {
+            errorMessage = "Maximum limit of \(maxSimultaneousActivities) active DeviceActivity schedules reached. Disable or delete an existing rule first."
+            return false
+        }
+        
         let deviceSchedule = DeviceActivitySchedule(
             intervalStart: schedule.startDateComponents,
             intervalEnd: schedule.endDateComponents,
@@ -176,45 +158,40 @@ final class DeviceActivityService: ObservableObject {
             try center.startMonitoring(
                 schedule.activityName,
                 during: deviceSchedule,
-                events: [:] // Для расписаний не нужны events — нас интересует interval
+                events: [:]
             )
             
-            print("✅ [DeviceActivityService] Расписание '\(schedule.name)' запущено")
-            print("   Время: \(schedule.formattedTimeRange)")
-            updateActiveMonitorings()
-            
+            print("✅ [DeviceActivityService] Расписание '\(schedule.name)' запущено (\(schedule.formattedTimeRange))")
+            refreshActiveMonitorings()
+            return true
         } catch {
             print("❌ [DeviceActivityService] Ошибка запуска расписания: \(error)")
             errorMessage = "Failed to start schedule '\(schedule.name)': \(error.localizedDescription)"
+            return false
         }
     }
     
-    /// Останавливает мониторинг расписания.
     func stopScheduleMonitoring(for schedule: BlockSchedule) {
         center.stopMonitoring([schedule.activityName])
         
         print("⏹️ [DeviceActivityService] Расписание '\(schedule.name)' остановлено")
-        updateActiveMonitorings()
+        refreshActiveMonitorings()
     }
     
-    // MARK: - Stop All (Остановка всего)
+    // MARK: - Stop All
     
-    /// Останавливает ВСЕ активные мониторинги.
     func stopAllMonitoring() {
         center.stopMonitoring()
-        
         print("⏹️ [DeviceActivityService] ВСЕ мониторинги остановлены")
-        updateActiveMonitorings()
+        refreshActiveMonitorings()
     }
     
-    // MARK: - Status (Статус)
+    // MARK: - Status
     
-    /// Обновляет список активных мониторингов.
-    private func updateActiveMonitorings() {
+    func refreshActiveMonitorings() {
         activeMonitorings = center.activities.map { $0.rawValue }
     }
     
-    /// Проверяет, есть ли активные мониторинги.
     var hasActiveMonitorings: Bool {
         !center.activities.isEmpty
     }

@@ -69,15 +69,7 @@ struct StatisticsView: View {
     // MARK: - Body
     
     var body: some View {
-        
-        /// NavigationStack — контейнер навигации SwiftUI.
-        /// Создаёт navigation bar с заголовком "Statistics".
-        NavigationStack {
-            
-            /// List — контейнер для отображения данных в виде списка.
-            /// В отличие от ScrollView + VStack, List автоматически
-            /// добавляет разделители, поддерживает секции и свайпы.
-            List {
+        List {
                 
                 // ═══════════════════════════════════════════
                 // СЕКЦИЯ 1: Отчёт о сегодняшнем использовании
@@ -331,7 +323,6 @@ struct StatisticsView: View {
             .onAppear {
                 loadData()
             }
-        }
     }
     
     // MARK: - Data Loading
