@@ -13,15 +13,16 @@ public struct ChildDashboardView: View {
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
     @EnvironmentObject private var parentalSettingsService: ParentalSettingsService
     @ObservedObject private var streakService = HabitStreakService.shared
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var limits: [AppLimit] = []
     @State private var schedules: [BlockSchedule] = []
-    @State private var isDailyLimitReached: Bool = false
     @State private var showEmergencyRecovery: Bool = false
     @State private var showQuickPasscode: Bool = false
     
     public init() {}
     
+    @MainActor
     private var canShowQuickPasscodeButton: Bool {
         parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
     }
@@ -40,10 +41,13 @@ public struct ChildDashboardView: View {
                             .foregroundColor(.green)
                             .padding(.top, 16)
                         
-                        Text("Отличного дня!")
+                        Text(localizationManager.tr("Отличного дня!", "Have a Great Day!"))
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                         
-                        Text("FamilyGuard заботится о балансе твоего времени")
+                        Text(localizationManager.tr(
+                            "FamilyGuard заботится о балансе твоего времени",
+                            "FamilyGuard helps keep your screen time balanced"
+                        ))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                         
@@ -51,7 +55,10 @@ public struct ChildDashboardView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "flame.fill")
                                     .foregroundColor(.orange)
-                                Text("Серия без нарушений: \(streakService.streak.currentStreakDays) дн.")
+                                Text(localizationManager.tr(
+                                    "Серия без нарушений: \(streakService.streak.currentStreakDays) дн.",
+                                    "Clean streak: \(streakService.streak.currentStreakDays) d"
+                                ))
                                     .font(.subheadline)
                                     .fontWeight(.bold)
                                     .foregroundColor(.orange)
@@ -75,11 +82,11 @@ public struct ChildDashboardView: View {
                                     .font(.title2)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Заработай время!")
+                                Text(localizationManager.tr("Заработай время!", "Earn Extra Time!"))
                                     .font(.subheadline)
                                     .fontWeight(.bold)
                                     .foregroundColor(.primary)
-                                Text("Выполняй задания от опекуна")
+                                Text(localizationManager.tr("Выполняй задания от опекуна", "Complete quests from your guardian"))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -135,7 +142,7 @@ public struct ChildDashboardView: View {
                         }
                         
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Расписание")
+                            Text(localizationManager.tr("Расписание", "Schedules"))
                                 .font(.subheadline)
                                 .fontWeight(.semibold)
                             Text(nextScheduleText)
@@ -154,7 +161,10 @@ public struct ChildDashboardView: View {
                         Image(systemName: "shield.checkmark.fill")
                             .foregroundColor(.green)
                         
-                        Text("Устройство находится под безопасной защитой опекуна.")
+                        Text(localizationManager.tr(
+                            "Устройство находится под безопасной защитой опекуна.",
+                            "This device is protected by your guardian."
+                        ))
                             .font(.caption)
                             .foregroundColor(.secondary)
                         
@@ -171,7 +181,10 @@ public struct ChildDashboardView: View {
                         HStack {
                             Image(systemName: "key.fill")
                                 .font(.caption)
-                            Text("Экстренное восстановление (для опекуна)")
+                            Text(localizationManager.tr(
+                                "Экстренное восстановление (для опекуна)",
+                                "Emergency Recovery (for Guardian)"
+                            ))
                                 .font(.caption)
                         }
                         .foregroundColor(.secondary)
@@ -184,7 +197,7 @@ public struct ChildDashboardView: View {
                 .padding(.top, 10)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Моё время")
+            .navigationTitle(localizationManager.tr("Моё время", "My Screen Time"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if canShowQuickPasscodeButton {
@@ -204,6 +217,13 @@ public struct ChildDashboardView: View {
                     reloadData()
                 }
             }
+            .onChange(of: managedSettingsService.bonusTimeRemainingMinutes) { remaining in
+                if remaining == 0 {
+                    managedSettingsService.syncScheduleStoreAfterRuleChange()
+                    limits = AppGroupStorage.shared.loadLimits()
+                    schedules = AppGroupStorage.shared.loadSchedules()
+                }
+            }
             .sheet(isPresented: $showQuickPasscode, onDismiss: reloadData) {
                 QuickPasscodeModalView()
             }
@@ -220,59 +240,70 @@ public struct ChildDashboardView: View {
     }
     
     private var enabledSchedules: [BlockSchedule] {
-        schedules.filter { $0.isEnabled }
+        let now = Date()
+        return schedules.filter { $0.isEnabled && !$0.isExpiredOneTime(at: now) }
     }
     
+    @MainActor
     private var timeCardHeader: String {
-        if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return "Бонусное время"
-        }
-        return "Дневной лимит"
-    }
-    
-    private var timeHeadlineText: String {
         if managedSettingsService.isBlockNowActive {
-            return "Доступ закрыт"
+            return localizationManager.tr("Мгновенная блокировка", "Instant Block")
         }
         if managedSettingsService.isDailyLimitSuspendedToday {
-            return "Без лимита"
+            return localizationManager.tr("Дневной лимит", "Daily Limit")
         }
         if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return "+\(managedSettingsService.bonusTimeRemainingMinutes) мин"
+            return localizationManager.tr("Бонусное время", "Bonus Time")
         }
-        if isDailyLimitReached {
-            return "Лимит исчерпан"
+        return localizationManager.tr("Дневной лимит", "Daily Limit")
+    }
+    
+    @MainActor
+    private var timeHeadlineText: String {
+        if managedSettingsService.isBlockNowActive {
+            return localizationManager.tr("Доступ закрыт", "Access Blocked")
+        }
+        if managedSettingsService.isDailyLimitSuspendedToday {
+            return localizationManager.tr("Без лимита", "Unlimited Today")
+        }
+        if managedSettingsService.bonusTimeRemainingMinutes > 0 {
+            return localizationManager.tr("+\(managedSettingsService.bonusTimeRemainingMinutes) мин", "+\(managedSettingsService.bonusTimeRemainingMinutes) min")
+        }
+        if managedSettingsService.isDailyLimitReachedToday {
+            return localizationManager.tr("Лимит исчерпан", "Limit Reached")
         }
         if let primaryLimit = enabledLimits.min(by: { $0.minutesPerDay < $1.minutesPerDay }) {
             return formatMinutes(primaryLimit.minutesPerDay)
         }
-        return "Не задан"
+        return localizationManager.tr("Не задан", "Not Set")
     }
     
+    @MainActor
     private var statusBadge: (status: BadgeStatus, label: String) {
         if managedSettingsService.isBlockNowActive {
-            return (.blocked, "Заблокировано")
+            return (.blocked, localizationManager.tr("Заблокировано", "Blocked"))
         }
         if managedSettingsService.isDailyLimitSuspendedToday {
-            return (.secure, "Снят на сегодня")
+            return (.secure, localizationManager.tr("Снят на сегодня", "Lifted Today"))
         }
         if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return (.active, "Бонус активен")
+            return (.active, localizationManager.tr("Бонус активен", "Bonus Active"))
         }
-        if isDailyLimitReached {
-            return (.blocked, "Лимит достигнут")
+        if managedSettingsService.isDailyLimitReachedToday {
+            return (.blocked, localizationManager.tr("Лимит достигнут", "Limit Reached"))
         }
         if managedSettingsService.isStudyFocusActive {
-            return (.active, "Режим учёбы")
+            return (.active, localizationManager.tr("Режим учёбы", "Study Focus"))
         }
         if enabledLimits.isEmpty {
-            return (.idle, "Без ограничений")
+            return (.idle, localizationManager.tr("Без ограничений", "No Limits"))
         }
-        return (.secure, "В норме")
+        return (.secure, localizationManager.tr("В норме", "Safe & Sound"))
     }
     
+    @MainActor
     private var progressValue: Double {
-        if managedSettingsService.isBlockNowActive || isDailyLimitReached {
+        if managedSettingsService.isBlockNowActive || managedSettingsService.isDailyLimitReachedToday {
             return 0.0
         }
         if managedSettingsService.isDailyLimitSuspendedToday || enabledLimits.isEmpty {
@@ -284,8 +315,9 @@ public struct ChildDashboardView: View {
         return 1.0
     }
     
+    @MainActor
     private var progressColor: Color {
-        if managedSettingsService.isBlockNowActive || isDailyLimitReached {
+        if managedSettingsService.isBlockNowActive || managedSettingsService.isDailyLimitReachedToday {
             return .red
         }
         if managedSettingsService.isDailyLimitSuspendedToday {
@@ -297,53 +329,59 @@ public struct ChildDashboardView: View {
         return .blue
     }
     
+    @MainActor
     private var nextScheduleText: String {
-        guard !enabledSchedules.isEmpty else {
-            return "Нет активных расписаний"
-        }
-        
         let now = Date()
-        if let active = enabledSchedules.first(where: { $0.isCurrentlyActive(at: now) }) {
+        let activeOrUpcoming = schedules.filter { $0.isEnabled && !$0.isExpiredOneTime(at: now) }
+        guard !activeOrUpcoming.isEmpty else {
+            return localizationManager.tr("Нет активных расписаний", "No active schedules")
+        }
+        
+        if let active = activeOrUpcoming.first(where: { $0.isCurrentlyActive(at: now) }) {
             if active.isBedtime && managedSettingsService.isBedtimeSuspendedTonight {
-                return "\(active.name): разрешено на эту ночь"
+                return localizationManager.tr(
+                    "\(active.name): разрешено на эту ночь",
+                    "\(active.name): allowed tonight"
+                )
             }
-            return "Сейчас активно: \(active.name) (до \(active.formattedEndTime))"
+            return localizationManager.tr(
+                "Сейчас активно: \(active.name) (до \(active.formattedEndTime))",
+                "Active now: \(active.name) (until \(active.formattedEndTime))"
+            )
         }
         
-        let calendar = Calendar.current
-        let currentTotal = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-        
-        let upcoming = enabledSchedules.min { lhs, rhs in
-            let lhsStart = lhs.startHour * 60 + lhs.startMinute
-            let rhsStart = rhs.startHour * 60 + rhs.startMinute
-            let lhsDelta = (lhsStart - currentTotal + 1440) % 1440
-            let rhsDelta = (rhsStart - currentTotal + 1440) % 1440
-            return lhsDelta < rhsDelta
+        let upcomingCandidates = activeOrUpcoming.compactMap { schedule -> (schedule: BlockSchedule, startDate: Date)? in
+            guard let startDate = schedule.nextStartDate(after: now) else { return nil }
+            return (schedule, startDate)
         }
         
-        if let next = upcoming {
-            return "Далее: \(next.name) в \(next.formattedStartTime)"
+        if let next = upcomingCandidates.min(by: { $0.startDate < $1.startDate })?.schedule {
+            return localizationManager.tr(
+                "Далее: \(next.name) в \(next.formattedStartTime)",
+                "Next: \(next.name) at \(next.formattedStartTime)"
+            )
         }
-        return "Нет активных расписаний"
+        return localizationManager.tr("Нет активных расписаний", "No active schedules")
     }
     
+    @MainActor
     private func reloadData() {
+        managedSettingsService.refreshFromStorage()
         limits = AppGroupStorage.shared.loadLimits()
         schedules = AppGroupStorage.shared.loadSchedules()
-        isDailyLimitReached = AppGroupStorage.shared.isDailyLimitReachedToday()
-        managedSettingsService.refreshFromStorage()
         parentalSettingsService.refreshFromStorage()
     }
     
+    @MainActor
     private func formatMinutes(_ totalMinutes: Int) -> String {
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
         if hours > 0 && minutes > 0 {
-            return "\(hours) ч \(minutes) мин"
+            return localizationManager.tr("\(hours) ч \(minutes) мин", "\(hours)h \(minutes)m")
         } else if hours > 0 {
-            return "\(hours) ч"
+            return localizationManager.tr("\(hours) ч", "\(hours)h")
         } else {
-            return "\(minutes) мин"
+            return localizationManager.tr("\(minutes) мин", "\(minutes)m")
         }
     }
 }

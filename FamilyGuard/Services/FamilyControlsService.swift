@@ -158,16 +158,21 @@ final class FamilyControlsService: ObservableObject {
     /// - Сохранённые токены становятся недействительными
     func revokeAuthorization() async {
         do {
-            await withCheckedContinuation { continuation in
-                AuthorizationCenter.shared.revokeAuthorization { _ in
-                    continuation.resume()
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                AuthorizationCenter.shared.revokeAuthorization { result in
+                    continuation.resume(with: result)
                 }
             }
             self.authorizationStatus = .notDetermined
+            self.errorMessage = nil
+            self.showError = false
             
             // Очищаем сохранённые данные
             activitySelection = FamilyActivitySelection()
             AppGroupStorage.shared.clearSelection()
+            if ParentalSettingsService.shared.settings.isStudyFocusEnabled {
+                ParentalSettingsService.shared.setStudyFocusEnabled(false)
+            }
             
             print("✅ [FamilyControlsService] Авторизация отозвана")
             
@@ -190,10 +195,23 @@ final class FamilyControlsService: ObservableObject {
         self.activitySelection = selection
         AppGroupStorage.shared.saveSelection(selection)
         
+        if ParentalSettingsService.shared.settings.isStudyFocusEnabled {
+            if hasSelection {
+                ManagedSettingsService.shared.setStudyFocusEnabled(true, selection: selection)
+            } else {
+                ParentalSettingsService.shared.setStudyFocusEnabled(false)
+            }
+        }
+        
         print("✅ [FamilyControlsService] Выбор обновлён:")
         print("   Приложения: \(selection.applicationTokens.count)")
         print("   Категории: \(selection.categoryTokens.count)")
         print("   Веб-домены: \(selection.webDomainTokens.count)")
+    }
+
+    func clearError() {
+        errorMessage = nil
+        showError = false
     }
     
     // MARK: - Status Checks

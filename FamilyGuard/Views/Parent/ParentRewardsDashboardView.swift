@@ -8,6 +8,7 @@ import SwiftUI
 
 public struct ParentRewardsDashboardView: View {
     @ObservedObject private var rewardService = ChoreRewardService.shared
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     @State private var showCreateSheet = false
     
     public init() {}
@@ -21,7 +22,7 @@ public struct ParentRewardsDashboardView: View {
                     HStack {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
-                        Text("Создать своё задание")
+                        Text(localizationManager.tr("Создать своё задание", "Create Custom Quest"))
                             .font(.headline)
                         Spacer()
                     }
@@ -36,12 +37,12 @@ public struct ParentRewardsDashboardView: View {
                 
                 // Список заданий
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Активные задания и награды")
+                    Text(localizationManager.tr("Активные задания и награды", "Active Quests & Rewards"))
                         .font(.headline)
                         .padding(.horizontal, 16)
                     
                     ForEach(rewardService.chores) { chore in
-                        ChoreRowView(chore: chore, onApprove: {
+                        ChoreRowView(chore: chore, localizationManager: localizationManager, onApprove: {
                             rewardService.approveChore(choreId: chore.id)
                         }, onReject: {
                             rewardService.rejectChore(choreId: chore.id)
@@ -53,7 +54,7 @@ public struct ParentRewardsDashboardView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("Задания и Награды")
+        .navigationTitle(localizationManager.tr("Задания и Награды", "Quests & Rewards"))
         .sheet(isPresented: $showCreateSheet) {
             ParentChoreCreatorSheet()
         }
@@ -62,6 +63,7 @@ public struct ParentRewardsDashboardView: View {
 
 private struct ChoreRowView: View {
     let chore: ChoreTask
+    @ObservedObject var localizationManager: LocalizationManager
     let onApprove: () -> Void
     let onReject: () -> Void
     let onDelete: () -> Void
@@ -74,7 +76,10 @@ private struct ChoreRowView: View {
                         .font(.headline)
                         .foregroundColor(.primary)
                     
-                    Text("Награда: +\(chore.rewardMinutes) минут экранного времени")
+                    Text(localizationManager.tr(
+                        "Награда: +\(chore.rewardMinutes) минут экранного времени",
+                        "Reward: +\(chore.rewardMinutes) minutes screen time"
+                    ))
                         .font(.caption)
                         .foregroundColor(.green)
                         .fontWeight(.semibold)
@@ -93,12 +98,12 @@ private struct ChoreRowView: View {
             HStack {
                 switch chore.status {
                 case .pending:
-                    Text("Ждёт выполнения ребёнком")
+                    Text(localizationManager.tr("Ждёт выполнения ребёнком", "Waiting for child"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 case .waitingApproval:
                     HStack(spacing: 8) {
-                        Text("Ребёнок выполнил! 🎉")
+                        Text(localizationManager.tr("Ребёнок выполнил! 🎉", "Child completed! 🎉"))
                             .font(.caption)
                             .fontWeight(.bold)
                             .foregroundColor(.orange)
@@ -106,7 +111,7 @@ private struct ChoreRowView: View {
                         Spacer()
                         
                         Button(action: onReject) {
-                            Text("Отклонить")
+                            Text(localizationManager.tr("Отклонить", "Reject"))
                                 .font(.caption)
                                 .fontWeight(.semibold)
                                 .foregroundColor(.red)
@@ -117,7 +122,7 @@ private struct ChoreRowView: View {
                         }
                         
                         Button(action: onApprove) {
-                            Text("Одобрить и наградить")
+                            Text(localizationManager.tr("Одобрить и наградить", "Approve & Reward"))
                                 .font(.caption)
                                 .fontWeight(.bold)
                                 .foregroundColor(.white)
@@ -128,11 +133,11 @@ private struct ChoreRowView: View {
                         }
                     }
                 case .approved:
-                    Text("Выполнено и начислено ✅")
+                    Text(localizationManager.tr("Выполнено и начислено ✅", "Completed & Rewarded ✅"))
                         .font(.caption)
                         .foregroundColor(.green)
                 case .rejected:
-                    Text("Отклонено")
+                    Text(localizationManager.tr("Отклонено", "Rejected"))
                         .font(.caption)
                         .foregroundColor(.red)
                 }

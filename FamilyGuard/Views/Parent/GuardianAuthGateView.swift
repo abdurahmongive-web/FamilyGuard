@@ -14,6 +14,7 @@ struct GuardianAuthGateView<Content: View>: View {
     @ViewBuilder let content: () -> Content
     
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var isUnlocked: Bool = false
     @State private var enteredPin: String = ""
@@ -39,9 +40,13 @@ struct GuardianAuthGateView<Content: View>: View {
                 lockScreenView
                     .onAppear {
                         refreshLockoutState()
-                        if scenePhase == .active && lockoutSecondsRemaining == 0 && !hasTriggeredInitialBiometrics {
+                        needsInitialPinSetup = false
+                        if scenePhase == .active &&
+                            lockoutSecondsRemaining == 0 &&
+                            !hasTriggeredInitialBiometrics &&
+                            (!SecurityService.shared.hasParentPin || canEvaluateBiometricOrSystemAuth) {
                             hasTriggeredInitialBiometrics = true
-                            attemptBiometricOrSystemAuth()
+                            attemptBiometricOrSystemAuth(isAutomatic: true)
                         }
                     }
             }
@@ -50,13 +55,22 @@ struct GuardianAuthGateView<Content: View>: View {
             if newPhase == .background {
                 isUnlocked = false
                 enteredPin = ""
+                newPin = ""
+                confirmPin = ""
                 authError = nil
+                needsInitialPinSetup = false
                 hasTriggeredInitialBiometrics = false
             } else if newPhase == .active && !isUnlocked {
                 refreshLockoutState()
-                if lockoutSecondsRemaining == 0 && !hasTriggeredInitialBiometrics {
+                if needsInitialPinSetup && !SecurityService.shared.hasParentPin && canEvaluateBiometricOrSystemAuth {
+                    needsInitialPinSetup = false
+                    hasTriggeredInitialBiometrics = false
+                }
+                if lockoutSecondsRemaining == 0 &&
+                    !hasTriggeredInitialBiometrics &&
+                    (!SecurityService.shared.hasParentPin || canEvaluateBiometricOrSystemAuth) {
                     hasTriggeredInitialBiometrics = true
-                    attemptBiometricOrSystemAuth()
+                    attemptBiometricOrSystemAuth(isAutomatic: true)
                 }
             }
         }
@@ -67,6 +81,7 @@ struct GuardianAuthGateView<Content: View>: View {
         }
     }
     
+    @MainActor
     private var lockScreenView: some View {
         VStack(spacing: 24) {
             Spacer()
@@ -81,12 +96,18 @@ struct GuardianAuthGateView<Content: View>: View {
             }
             
             VStack(spacing: 8) {
-                Text("Панель Опекуна")
+                Text(localizationManager.tr("Панель Опекуна", "Guardian Dashboard"))
                     .font(.title2.bold())
                 
                 Text(lockoutSecondsRemaining > 0
-                     ? "Слишком много неверных попыток. Повторите через \(lockoutSecondsRemaining) сек."
-                     : "Подтвердите личность опекуна для доступа к настройкам")
+                     ? localizationManager.tr(
+                        "Слишком много неверных попыток. Повторите через \(lockoutSecondsRemaining) сек.",
+                        "Too many failed attempts. Try again in \(lockoutSecondsRemaining) sec."
+                     )
+                     : localizationManager.tr(
+                        "Подтвердите личность опекуна для доступа к настройкам",
+                        "Verify guardian identity to access settings"
+                     ))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -94,7 +115,7 @@ struct GuardianAuthGateView<Content: View>: View {
             }
             
             if lockoutSecondsRemaining > 0 {
-                Text("\(lockoutSecondsRemaining) сек.")
+                Text(localizationManager.tr("\(lockoutSecondsRemaining) сек.", "\(lockoutSecondsRemaining) sec"))
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .foregroundColor(.red)
                     .monospacedDigit()
@@ -118,7 +139,9 @@ struct GuardianAuthGateView<Content: View>: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "faceid")
-                        Text(isAuthenticating ? "Проверка..." : "Войти с Face ID / Touch ID")
+                        Text(isAuthenticating
+                             ? localizationManager.tr("Проверка...", "Verifying...")
+                             : localizationManager.tr("Войти с Face ID / Touch ID", "Unlock with Face ID / Touch ID"))
                             .fontWeight(.semibold)
                     }
                     .frame(maxWidth: .infinity)
@@ -136,9 +159,10 @@ struct GuardianAuthGateView<Content: View>: View {
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
     
+    @MainActor
     private var pinEntrySection: some View {
         VStack(spacing: 12) {
-            SecureField("PIN-код опекуна (4–6 цифр)", text: $enteredPin)
+            SecureField(localizationManager.tr("PIN-код опекуна (4–6 цифр)", "Guardian PIN (4–6 digits)"), text: $enteredPin)
                 .keyboardType(.numberPad)
                 .font(.title3.bold())
                 .multilineTextAlignment(.center)
@@ -146,11 +170,15 @@ struct GuardianAuthGateView<Content: View>: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .cornerRadius(12)
                 .padding(.horizontal, 48)
+                .onChange(of: enteredPin) { newValue in
+                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
+                    if filtered != newValue { enteredPin = filtered }
+                }
             
             Button {
                 verifyEnteredPin()
             } label: {
-                Text("Проверить PIN")
+                Text(localizationManager.tr("Проверить PIN", "Verify PIN"))
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                     .frame(height: 46)
@@ -163,34 +191,46 @@ struct GuardianAuthGateView<Content: View>: View {
         }
     }
     
+    @MainActor
     private var initialPinSetupSection: some View {
         VStack(spacing: 12) {
-            Text("На этом устройстве не настроена биометрия или системный пароль. Задайте PIN-код опекуна (4–6 цифр):")
+            Text(localizationManager.tr(
+                "На этом устройстве не настроена биометрия или системный пароль. Задайте PIN-код опекуна (4–6 цифр):",
+                "No biometrics or device passcode configured. Set a guardian PIN (4–6 digits):"
+            ))
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             
-            SecureField("Новый PIN (4–6 цифр)", text: $newPin)
+            SecureField(localizationManager.tr("Новый PIN (4–6 цифр)", "New PIN (4–6 digits)"), text: $newPin)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .frame(height: 46)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .cornerRadius(12)
                 .padding(.horizontal, 48)
+                .onChange(of: newPin) { newValue in
+                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
+                    if filtered != newValue { newPin = filtered }
+                }
             
-            SecureField("Повторите PIN", text: $confirmPin)
+            SecureField(localizationManager.tr("Повторите PIN", "Confirm PIN"), text: $confirmPin)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .frame(height: 46)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .cornerRadius(12)
                 .padding(.horizontal, 48)
+                .onChange(of: confirmPin) { newValue in
+                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
+                    if filtered != newValue { confirmPin = filtered }
+                }
             
             Button {
                 saveInitialPinAndUnlock()
             } label: {
-                Text("Сохранить PIN и войти")
+                Text(localizationManager.tr("Сохранить PIN и войти", "Save PIN & Enter"))
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
@@ -204,10 +244,12 @@ struct GuardianAuthGateView<Content: View>: View {
     
     // MARK: - Auth Logic
     
+    @MainActor
     private func refreshLockoutState() {
         lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
     }
     
+    @MainActor
     private func verifyEnteredPin() {
         guard lockoutSecondsRemaining == 0 else { return }
         let trimmed = enteredPin.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -227,20 +269,24 @@ struct GuardianAuthGateView<Content: View>: View {
                 lockoutSecondsRemaining = result.lockoutSeconds
                 authError = nil
             } else {
-                authError = "Неверный PIN (попытка \(result.failedAttempts) из \(maxAttempts))"
+                authError = localizationManager.tr(
+                    "Неверный PIN (попытка \(result.failedAttempts) из \(maxAttempts))",
+                    "Incorrect PIN (attempt \(result.failedAttempts) of \(maxAttempts))"
+                )
             }
         }
     }
     
+    @MainActor
     private func saveInitialPinAndUnlock() {
         let p1 = newPin.trimmingCharacters(in: .whitespacesAndNewlines)
         let p2 = confirmPin.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (4...6).contains(p1.count), p1.allSatisfy({ $0.isNumber }) else {
-            authError = "PIN должен содержать от 4 до 6 цифр."
+            authError = localizationManager.tr("PIN должен содержать от 4 до 6 цифр.", "PIN must be 4 to 6 digits.")
             return
         }
         guard p1 == p2 else {
-            authError = "PIN-коды не совпадают."
+            authError = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
             return
         }
         if SecurityService.shared.setParentPin(p1) {
@@ -250,7 +296,7 @@ struct GuardianAuthGateView<Content: View>: View {
             needsInitialPinSetup = false
             isUnlocked = true
         } else {
-            authError = "Не удалось сохранить PIN в Keychain."
+            authError = localizationManager.tr("Не удалось сохранить PIN в Keychain.", "Failed to save PIN to Keychain.")
         }
     }
     
@@ -263,7 +309,8 @@ struct GuardianAuthGateView<Content: View>: View {
         return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
     }
     
-    private func attemptBiometricOrSystemAuth() {
+    @MainActor
+    private func attemptBiometricOrSystemAuth(isAutomatic: Bool = false) {
         guard lockoutSecondsRemaining == 0, !isAuthenticating else { return }
         let context = LAContext()
         var error: NSError?
@@ -272,15 +319,9 @@ struct GuardianAuthGateView<Content: View>: View {
         
         guard context.canEvaluatePolicy(policy, error: &error) else {
             if !hasParentPin {
-                // Проверяем хотя бы .deviceOwnerAuthentication на случай, если биометрия недоступна, но пароль есть
-                let fallbackContext = LAContext()
-                if fallbackContext.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
-                    evaluate(context: fallbackContext, policy: .deviceOwnerAuthentication)
-                } else {
-                    needsInitialPinSetup = true
-                }
-            } else {
-                authError = "Используйте PIN-код опекуна для входа."
+                needsInitialPinSetup = true
+            } else if !isAutomatic {
+                authError = localizationManager.tr("Используйте PIN-код опекуна для входа.", "Use your guardian PIN to unlock.")
             }
             return
         }
@@ -288,13 +329,17 @@ struct GuardianAuthGateView<Content: View>: View {
         evaluate(context: context, policy: policy)
     }
     
+    @MainActor
     private func evaluate(context: LAContext, policy: LAPolicy) {
         isAuthenticating = true
         authError = nil
-        let reason = "Подтвердите доступ опекуна к настройкам FamilyGuard"
+        let reason = localizationManager.tr(
+            "Подтвердите доступ опекуна к настройкам FamilyGuard",
+            "Confirm guardian access to FamilyGuard settings"
+        )
         
         context.evaluatePolicy(policy, localizedReason: reason) { success, evalError in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 isAuthenticating = false
                 if success {
                     SecurityService.shared.resetLockout(for: lockoutScope)

@@ -54,6 +54,7 @@ struct StatisticsView: View {
     /// расширенные данные об использовании (EU DMA).
     /// hasExtendedDataAccess = true только если authorizationStatus == .approvedWithDataAccess.
     @EnvironmentObject var familyControlsService: FamilyControlsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - State Properties
     
@@ -104,12 +105,15 @@ struct StatisticsView: View {
                             .foregroundStyle(.blue)
                         
                         /// Заголовок карточки.
-                        Text("Screen Time Report")
+                        Text(localizationManager.tr("Отчёт экранного времени", "Screen Time Report"))
                             .font(.headline)
                         
                         /// Пояснительный текст — объясняет, что здесь будет
                         /// DeviceActivityReport на реальном устройстве.
-                        Text("This view will display the DeviceActivityReport extension when running on a real device with Family Controls authorization.")
+                        Text(localizationManager.tr(
+                            "Здесь отображается отчёт DeviceActivityReport на реальном устройстве с авторизацией Family Controls.",
+                            "This view will display the DeviceActivityReport extension when running on a real device with Family Controls authorization."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -121,7 +125,10 @@ struct StatisticsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.blue)
                             
-                            Text("DeviceActivityReport renders usage data in a sandboxed extension")
+                            Text(localizationManager.tr(
+                                "DeviceActivityReport формирует отчёт в изолированном расширении",
+                                "DeviceActivityReport renders usage data in a sandboxed extension"
+                            ))
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
@@ -130,7 +137,7 @@ struct StatisticsView: View {
                     .padding(.vertical, 16)
                 } header: {
                     /// Заголовок секции — "Today's Activity".
-                    Text("Today's Activity")
+                    Text(localizationManager.tr("Активность сегодня", "Today's Activity"))
                 }
                 
                 // ═══════════════════════════════════════════
@@ -147,7 +154,7 @@ struct StatisticsView: View {
                         HStack {
                             Image(systemName: "clock.badge.xmark")
                                 .foregroundStyle(.secondary)
-                            Text("No active limits")
+                            Text(localizationManager.tr("Нет активных лимитов", "No active limits"))
                                 .foregroundStyle(.secondary)
                         }
                         .font(.subheadline)
@@ -192,7 +199,7 @@ struct StatisticsView: View {
                         }
                     }
                 } header: {
-                    Text("Active Limits")
+                    Text(localizationManager.tr("Активные лимиты", "Active Limits"))
                 }
                 
                 // ═══════════════════════════════════════════
@@ -205,33 +212,44 @@ struct StatisticsView: View {
                         HStack {
                             Image(systemName: "calendar.badge.exclamationmark")
                                 .foregroundStyle(.secondary)
-                            Text("No active schedules")
+                            Text(localizationManager.tr("Нет активных расписаний", "No active schedules"))
                                 .foregroundStyle(.secondary)
                         }
                         .font(.subheadline)
                     } else {
                         ForEach(schedules) { schedule in
+                            let isEffectivelyEnabled = schedule.isEnabled && !schedule.isExpiredOneTime()
                             HStack {
                                 /// Иконка календаря с часами.
                                 Image(systemName: "calendar.circle")
-                                    .foregroundStyle(.purple)
+                                    .foregroundStyle(isEffectivelyEnabled ? .purple : .secondary)
                                 
                                 VStack(alignment: .leading, spacing: 2) {
                                     /// Название расписания (например: "Bedtime").
                                     Text(schedule.name)
                                         .font(.body)
+                                        .foregroundStyle(isEffectivelyEnabled ? .primary : .secondary)
                                     
                                     /// Форматированный диапазон времени (например: "22:00 — 07:00").
                                     /// formattedTimeRange — computed property из модели BlockSchedule.
-                                    Text(schedule.formattedTimeRange)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    HStack(spacing: 6) {
+                                        Text(schedule.formattedTimeRange)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if !schedule.repeats {
+                                            Text(schedule.isExpiredOneTime() && !schedule.isEnabled
+                                                 ? localizationManager.tr("• Однократно (завершено)", "• One-time (completed)")
+                                                 : localizationManager.tr("• Однократно", "• One-time"))
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
                                 }
                                 
                                 Spacer()
                                 
                                 /// Индикатор статуса расписания.
-                                if schedule.isEnabled {
+                                if isEffectivelyEnabled {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(.green)
                                 } else {
@@ -242,7 +260,7 @@ struct StatisticsView: View {
                         }
                     }
                 } header: {
-                    Text("Active Schedules")
+                    Text(localizationManager.tr("Активные расписания", "Active Schedules"))
                 }
                 
                 // ═══════════════════════════════════════════
@@ -274,13 +292,13 @@ struct StatisticsView: View {
                                 .foregroundStyle(.green)
                             
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Extended Data Available")
+                                Text(localizationManager.tr("Расширенные данные доступны", "Extended Data Available"))
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
                                 
                                 /// Пояснение, что расширенные данные доступны
                                 /// благодаря EU DMA.
-                                Text("Extended data available (EU)")
+                                Text(localizationManager.tr("Расширенные данные доступны (EU)", "Extended data available (EU)"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -294,24 +312,27 @@ struct StatisticsView: View {
                                 .foregroundStyle(.blue)
                             
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Standard Data Access")
+                                Text(localizationManager.tr("Стандартный доступ к данным", "Standard Data Access"))
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
                                 
                                 /// Пояснение, что детальные данные недоступны.
-                                Text("Detailed usage data is unavailable on this device or region.")
+                                Text(localizationManager.tr(
+                                    "Детальные данные об использовании недоступны на этом устройстве или в этом регионе.",
+                                    "Detailed usage data is unavailable on this device or region."
+                                ))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
                 } header: {
-                    Text("Data Access")
+                    Text(localizationManager.tr("Доступ к данным", "Data Access"))
                 }
             }
             
             /// .navigationTitle — заголовок экрана "Statistics".
-            .navigationTitle("Statistics")
+            .navigationTitle(localizationManager.tr("Статистика", "Statistics"))
             
             /// .onAppear — загружаем данные при появлении экрана.
             ///
@@ -334,7 +355,10 @@ struct StatisticsView: View {
     /// loadSchedules() возвращает [BlockSchedule] — массив всех расписаний.
     ///
     /// Если данных нет — возвращаются пустые массивы.
+    @MainActor
     private func loadData() {
+        ManagedSettingsService.shared.syncDailyLimitStoreAfterRuleChange()
+        ManagedSettingsService.shared.syncScheduleStoreAfterRuleChange()
         limits = AppGroupStorage.shared.loadLimits()
         schedules = AppGroupStorage.shared.loadSchedules()
     }

@@ -44,3 +44,19 @@ jobs:
         with:
           name: nerfed-FamilyGuard-IPA
           path: nerfed_FamilyGuard.ipa
+
+      - name: Verify Extension Targets Compile
+        run: |
+          xcodebuild build \
+            -project FamilyGuard.xcodeproj \
+            -target DeviceActivityMonitorExtension \
+            -target DeviceActivityReportExtension \
+            -target ShieldActionExtension \
+            -target ShieldConfigurationExtension \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            BUILD_DIR=build-extensions

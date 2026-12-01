@@ -70,6 +70,7 @@ struct BlockNowView: View {
     /// При первом открытии экрана мы берём activitySelection из этого
     /// сервиса, чтобы пользователю не пришлось выбирать приложения заново.
     @EnvironmentObject var familyControlsService: FamilyControlsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - State Properties
     
@@ -155,7 +156,7 @@ struct BlockNowView: View {
         )
         
         /// .navigationTitle — заголовок экрана в navigation bar.
-        .navigationTitle("Block Now")
+        .navigationTitle(localizationManager.tr("Мгновенная блокировка", "Block Now"))
     }
     
     // MARK: - Unblocked State View (Экран "Не заблокировано")
@@ -167,6 +168,7 @@ struct BlockNowView: View {
     /// 2. Кнопку выбора приложений
     /// 3. Список выбранных приложений (Label(token))
     /// 4. Большую красную кнопку "Block Now"
+    @MainActor
     @ViewBuilder
     private var unblockedStateView: some View {
         
@@ -181,13 +183,16 @@ struct BlockNowView: View {
                 .foregroundStyle(.red)
             
             /// Заголовок секции.
-            Text("Block Now")
+            Text(localizationManager.tr("Заблокировать сейчас", "Block Now"))
                 .font(.title2)
                 .fontWeight(.bold)
             
             /// Описание функции. Объясняет родителю, что эта кнопка
             /// мгновенно заблокирует выбранные приложения.
-            Text("Immediately restrict selected apps and categories")
+            Text(localizationManager.tr(
+                "Мгновенно ограничить выбранные приложения и категории",
+                "Immediately restrict selected apps and categories"
+            ))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -206,7 +211,7 @@ struct BlockNowView: View {
                 HStack {
                     /// Иконка "plus.app.fill" — системная иконка Apple
                     /// для добавления приложения.
-                    Label("Select Apps & Categories", systemImage: "plus.app.fill")
+                    Label(localizationManager.tr("Выбрать приложения и категории", "Select Apps & Categories"), systemImage: "plus.app.fill")
                         .font(.headline)
                     
                     Spacer()
@@ -233,7 +238,7 @@ struct BlockNowView: View {
             if !selection.applicationTokens.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     /// Подзаголовок "Selected Applications" серым мелким шрифтом.
-                    Text("Selected Applications")
+                    Text(localizationManager.tr("Выбранные приложения", "Selected Applications"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     
@@ -262,7 +267,7 @@ struct BlockNowView: View {
             /// Аналогично приложениям, но для категорий.
             if !selection.categoryTokens.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Selected Categories")
+                    Text(localizationManager.tr("Выбранные категории", "Selected Categories"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     
@@ -289,7 +294,7 @@ struct BlockNowView: View {
             
             if !selection.webDomainTokens.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Selected Web Domains")
+                    Text(localizationManager.tr("Выбранные сайты", "Selected Web Domains"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     
@@ -331,7 +336,7 @@ struct BlockNowView: View {
                 Spacer()
                 
                 /// Label с иконкой "lock.fill" (замок) и текстом "Block Now".
-                Label("Block Now", systemImage: "lock.fill")
+                Label(localizationManager.tr("Заблокировать сейчас", "Block Now"), systemImage: "lock.fill")
                     .font(.title3)
                     .fontWeight(.bold)
                     .foregroundStyle(.white)
@@ -369,6 +374,7 @@ struct BlockNowView: View {
     /// 1. Предупреждающую иконку
     /// 2. Текст "Apps are currently blocked"
     /// 3. Зелёную кнопку "Unblock"
+    @MainActor
     @ViewBuilder
     private var blockedStateView: some View {
         
@@ -387,18 +393,21 @@ struct BlockNowView: View {
             // ─── Текст статуса ───
             
             /// Заголовок "Currently Blocked" — сообщает, что блокировка активна.
-            Text("Currently Blocked")
+            Text(localizationManager.tr("Сейчас заблокировано", "Currently Blocked"))
                 .font(.title2)
                 .fontWeight(.bold)
             
             /// Пояснительный текст.
-            Text("Apps are currently blocked")
+            Text(localizationManager.tr("Приложения сейчас заблокированы", "Apps are currently blocked"))
                 .font(.body)
                 .foregroundStyle(.secondary)
             
             /// Дополнительное пояснение — объясняет, что произойдёт
             /// при нажатии "Unblock".
-            Text("Tap the button below to remove the instant block. Note: scheduled restrictions and daily limits will remain active.")
+            Text(localizationManager.tr(
+                "Нажмите кнопку ниже, чтобы снять мгновенную блокировку. Расписания и дневные лимиты останутся активными.",
+                "Tap the button below to remove the instant block. Note: scheduled restrictions and daily limits will remain active."
+            ))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
@@ -425,7 +434,7 @@ struct BlockNowView: View {
                     Spacer()
                     
                     /// Label с иконкой "lock.open.fill" (открытый замок).
-                    Label("Unblock", systemImage: "lock.open.fill")
+                    Label(localizationManager.tr("Разблокировать", "Unblock"), systemImage: "lock.open.fill")
                         .font(.title3)
                         .fontWeight(.bold)
                         .foregroundStyle(.white)

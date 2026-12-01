@@ -15,6 +15,7 @@ import FamilyControls
 public struct ParentDashboardView: View {
     @EnvironmentObject private var familyControlsService: FamilyControlsService
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var showAppPicker = false
     @State private var showExtraTimeSheet = false
@@ -32,6 +33,7 @@ public struct ParentDashboardView: View {
                         isBlocked: managedSettingsService.isBlockNowActive,
                         isLimitSuspended: managedSettingsService.isDailyLimitSuspendedToday,
                         bonusMinutes: managedSettingsService.bonusTimeRemainingMinutes,
+                        localizationManager: localizationManager,
                         onToggleBlock: {
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
@@ -49,6 +51,7 @@ public struct ParentDashboardView: View {
                     // 2. Блок разрешения играть ночью на сегодня
                     NightModeOverrideCard(
                         isSuspended: managedSettingsService.isBedtimeSuspendedTonight,
+                        localizationManager: localizationManager,
                         onToggle: {
                             managedSettingsService.toggleBedtimeForTonight()
                         }
@@ -57,14 +60,14 @@ public struct ParentDashboardView: View {
                     // 3. Секция контролируемых приложений
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Выбранные приложения")
+                            Text(localizationManager.tr("Выбранные приложения", "Selected Apps"))
                                 .font(.headline)
                             Text(selectionSummaryText)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
-                        Button("Настроить") {
+                        Button(localizationManager.tr("Настроить", "Configure")) {
                             showAppPicker = true
                         }
                         .font(.subheadline)
@@ -81,8 +84,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "clock.badge.exclamationmark.fill",
                                 color: .orange,
-                                title: "Дневные лимиты",
-                                subtitle: "Порог времени на день"
+                                title: localizationManager.tr("Дневные лимиты", "Daily Limits"),
+                                subtitle: localizationManager.tr("Порог времени на день", "Daily screen time thresholds")
                             )
                         }
                         
@@ -90,8 +93,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "calendar.badge.clock",
                                 color: .indigo,
-                                title: "Расписания",
-                                subtitle: "Сон, школа, уроки"
+                                title: localizationManager.tr("Расписания", "Schedules"),
+                                subtitle: localizationManager.tr("Сон, школа, уроки", "Bedtime, school, homework")
                             )
                         }
                         
@@ -99,8 +102,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "chart.bar.xaxis",
                                 color: .blue,
-                                title: "Статистика и правила",
-                                subtitle: "Активные лимиты и отчёты"
+                                title: localizationManager.tr("Статистика и правила", "Statistics & Rules"),
+                                subtitle: localizationManager.tr("Активные лимиты и отчёты", "Active limits and reports")
                             )
                         }
                         
@@ -108,8 +111,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "trophy.fill",
                                 color: .yellow,
-                                title: "Задания и награды",
-                                subtitle: "Назначить условие и минуты"
+                                title: localizationManager.tr("Задания и награды", "Quests & Rewards"),
+                                subtitle: localizationManager.tr("Назначить условие и минуты", "Set tasks and bonus minutes")
                             )
                         }
                         
@@ -117,8 +120,8 @@ public struct ParentDashboardView: View {
                             ActionRow(
                                 icon: "slider.horizontal.3",
                                 color: .purple,
-                                title: "Безопасность и опции",
-                                subtitle: "PIN-коды, Мастер-PIN, фокус, серии"
+                                title: localizationManager.tr("Безопасность и опции", "Security & Options"),
+                                subtitle: localizationManager.tr("PIN-коды, Мастер-PIN, фокус, серии", "PINs, Master PIN, focus, streaks")
                             )
                         }
                         
@@ -133,10 +136,13 @@ public struct ParentDashboardView: View {
                             }
                             
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Защита от удаления")
+                                Text(localizationManager.tr("Защита от удаления", "Anti-Removal Protection"))
                                     .font(.subheadline)
                                     .fontWeight(.medium)
-                                Text("Ребёнок не сможет удалить FamilyGuard")
+                                Text(localizationManager.tr(
+                                    "Ребёнок не сможет удалить FamilyGuard",
+                                    "Prevents child from removing FamilyGuard"
+                                ))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -168,15 +174,17 @@ public struct ParentDashboardView: View {
                 .padding(.top, 16)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Панель Опекуна")
-            .sheet(isPresented: $showAppPicker) {
+            .navigationTitle(localizationManager.tr("Панель Опекуна", "Guardian Dashboard"))
+            .sheet(isPresented: $showAppPicker, onDismiss: {
+                familyControlsService.updateSelection(familyControlsService.activitySelection)
+            }) {
                 NavigationStack {
                     AppPickerView(selection: $familyControlsService.activitySelection)
-                        .navigationTitle("Выбор приложений")
+                        .navigationTitle(localizationManager.tr("Выбор приложений", "Select Apps"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("Готово") {
+                                Button(localizationManager.tr("Готово", "Done")) {
                                     showAppPicker = false
                                 }
                                 .fontWeight(.semibold)
@@ -187,22 +195,29 @@ public struct ParentDashboardView: View {
             .sheet(isPresented: $showExtraTimeSheet) {
                 GrantExtraTimeSheet()
             }
-            .alert("Выберите приложения", isPresented: $showEmptySelectionAlert) {
-                Button("Выбрать") {
+            .alert(localizationManager.tr("Выберите приложения", "Select Apps"), isPresented: $showEmptySelectionAlert) {
+                Button(localizationManager.tr("Выбрать", "Select")) {
                     showAppPicker = true
                 }
-                Button("Отмена", role: .cancel) { }
+                Button(localizationManager.tr("Отмена", "Cancel"), role: .cancel) { }
             } message: {
-                Text("Чтобы активировать мгновенную блокировку, сначала выберите хотя бы одно приложение, категорию или сайт.")
+                Text(localizationManager.tr(
+                    "Чтобы активировать мгновенную блокировку, сначала выберите хотя бы одно приложение, категорию или сайт.",
+                    "To enable instant block, select at least one app, category, or website first."
+                ))
             }
         }
     }
     
+    @MainActor
     private var selectionSummaryText: String {
         let apps = familyControlsService.activitySelection.applicationTokens.count
         let cats = familyControlsService.activitySelection.categoryTokens.count
         let webs = familyControlsService.activitySelection.webDomainTokens.count
-        return "\(apps) приложений, \(cats) категорий, \(webs) сайтов"
+        return localizationManager.tr(
+            "\(apps) приложений, \(cats) категорий, \(webs) сайтов",
+            "\(apps) apps, \(cats) categories, \(webs) websites"
+        )
     }
 }
 
@@ -210,14 +225,16 @@ private struct BlockControlCard: View {
     let isBlocked: Bool
     let isLimitSuspended: Bool
     let bonusMinutes: Int
+    @ObservedObject var localizationManager: LocalizationManager
     let onToggleBlock: () -> Void
     let onGrantExtraTime: () -> Void
     
+    @MainActor
     private var statusTitle: String {
-        if isBlocked { return "ALL ACCESS BLOCKED" }
-        if isLimitSuspended { return "ЛИМИТ СНЯТ НА СЕГОДНЯ" }
-        if bonusMinutes > 0 { return "БОНУСНОЕ ВРЕМЯ: +\(bonusMinutes) МИН" }
-        return "ДОСТУП РАЗРЕШЁН"
+        if isBlocked { return localizationManager.tr("ДОСТУП ЗАБЛОКИРОВАН", "ALL ACCESS BLOCKED") }
+        if isLimitSuspended { return localizationManager.tr("ЛИМИТ СНЯТ НА СЕГОДНЯ", "LIMIT LIFTED TODAY") }
+        if bonusMinutes > 0 { return localizationManager.tr("БОНУСНОЕ ВРЕМЯ: +\(bonusMinutes) МИН", "BONUS TIME: +\(bonusMinutes) MIN") }
+        return localizationManager.tr("ДОСТУП РАЗРЕШЁН", "ACCESS GRANTED")
     }
     
     private var statusColor: Color {
@@ -235,7 +252,9 @@ private struct BlockControlCard: View {
                         .fontWeight(.bold)
                         .foregroundColor(statusColor)
                     
-                    Text(isBlocked ? "Устройство заблокировано" : "Приложения активны")
+                    Text(isBlocked
+                         ? localizationManager.tr("Устройство заблокировано", "Device is blocked")
+                         : localizationManager.tr("Приложения активны", "Apps are active"))
                         .font(.title3)
                         .fontWeight(.bold)
                 }
@@ -249,7 +268,9 @@ private struct BlockControlCard: View {
             
             HStack(spacing: 12) {
                 Button(action: onToggleBlock) {
-                    Text(isBlocked ? "Разблокировать" : "Заблокировать сейчас")
+                    Text(isBlocked
+                         ? localizationManager.tr("Разблокировать", "Unblock")
+                         : localizationManager.tr("Заблокировать сейчас", "Block Now"))
                         .font(.subheadline)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
@@ -262,7 +283,7 @@ private struct BlockControlCard: View {
                 Button(action: onGrantExtraTime) {
                     HStack(spacing: 4) {
                         Image(systemName: "plus.circle.fill")
-                        Text("Продлить")
+                        Text(localizationManager.tr("Продлить", "Grant Time"))
                     }
                     .font(.subheadline)
                     .fontWeight(.semibold)
@@ -282,6 +303,7 @@ private struct BlockControlCard: View {
 
 private struct NightModeOverrideCard: View {
     let isSuspended: Bool
+    @ObservedObject var localizationManager: LocalizationManager
     let onToggle: () -> Void
     
     var body: some View {
@@ -296,11 +318,15 @@ private struct NightModeOverrideCard: View {
             }
             
             VStack(alignment: .leading, spacing: 2) {
-                Text(isSuspended ? "Разрешено играть ночью" : "Ночной режим сегодня")
+                Text(isSuspended
+                     ? localizationManager.tr("Разрешено играть ночью", "Allowed to Play Tonight")
+                     : localizationManager.tr("Ночной режим сегодня", "Night Mode Tonight"))
                     .font(.subheadline)
                     .fontWeight(.semibold)
                 
-                Text(isSuspended ? "Сон отключён только на эту ночь" : "Блокировка включится по расписанию")
+                Text(isSuspended
+                     ? localizationManager.tr("Сон отключён только на эту ночь", "Bedtime disabled for tonight only")
+                     : localizationManager.tr("Блокировка включится по расписанию", "Schedule will block on time"))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -308,7 +334,9 @@ private struct NightModeOverrideCard: View {
             Spacer()
             
             Button(action: onToggle) {
-                Text(isSuspended ? "Включить сон" : "Разрешить")
+                Text(isSuspended
+                     ? localizationManager.tr("Включить сон", "Enable Bedtime")
+                     : localizationManager.tr("Разрешить", "Allow"))
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundColor(isSuspended ? .red : .indigo)

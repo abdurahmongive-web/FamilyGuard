@@ -9,6 +9,7 @@ import SwiftUI
 
 public struct SetupGuideView: View {
     public let onContinue: () -> Void
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     public init(onContinue: @escaping () -> Void) {
         self.onContinue = onContinue
@@ -18,11 +19,14 @@ public struct SetupGuideView: View {
         VStack(spacing: 20) {
             
             VStack(spacing: 8) {
-                Text("Как настроить FamilyGuard")
+                Text(localizationManager.tr("Как настроить FamilyGuard", "How to Set Up FamilyGuard"))
                     .font(.title2)
                     .fontWeight(.bold)
                 
-                Text("4 простых шага для безопасного контроля без проводов и паролей")
+                Text(localizationManager.tr(
+                    "4 простых шага для безопасного контроля без проводов и паролей",
+                    "4 simple steps for safe control without cables or passwords"
+                ))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -36,32 +40,44 @@ public struct SetupGuideView: View {
                         step: "1",
                         icon: "person.2.fill",
                         color: .blue,
-                        title: "Семейный доступ Apple",
-                        description: "Убедитесь, что iPhone ребёнка добавлен в вашу семейную группу в «Настройках» -> «Семья»."
+                        title: localizationManager.tr("Семейный доступ Apple", "Apple Family Sharing"),
+                        description: localizationManager.tr(
+                            "Убедитесь, что iPhone ребёнка добавлен в вашу семейную группу в «Настройках» -> «Семья».",
+                            "Make sure your child's iPhone is in your Family Sharing group in Settings -> Family."
+                        )
                     )
                     
                     GuideStepRow(
                         step: "2",
                         icon: "iphone.badge.play",
                         color: .indigo,
-                        title: "Установка на оба телефона",
-                        description: "Установите FamilyGuard на свой телефон (выберите роль Опекуна) и на телефон ребёнка (роль Ребёнка)."
+                        title: localizationManager.tr("Установка на оба телефона", "Install on Both Devices"),
+                        description: localizationManager.tr(
+                            "Установите FamilyGuard на свой телефон (выберите роль Опекуна) и на телефон ребёнка (роль Ребёнка).",
+                            "Install FamilyGuard on your phone (Guardian role) and your child's phone (Child role)."
+                        )
                     )
                     
                     GuideStepRow(
                         step: "3",
                         icon: "key.fill",
                         color: .orange,
-                        title: "Экстренный Мастер-PIN",
-                        description: "Задайте 6-значный код восстановления на случай потери вашего телефона."
+                        title: localizationManager.tr("Экстренный Мастер-PIN", "Emergency Master PIN"),
+                        description: localizationManager.tr(
+                            "Задайте 6-значный код восстановления на случай потери вашего телефона.",
+                            "Set up a 6-digit recovery code in case your phone is lost."
+                        )
                     )
                     
                     GuideStepRow(
                         step: "4",
                         icon: "checkmark.shield.fill",
                         color: .green,
-                        title: "Готово к защите",
-                        description: "Управляйте дневными лимитами, расписаниями сна и блокируйте игры в один клик."
+                        title: localizationManager.tr("Готово к защите", "Ready to Protect"),
+                        description: localizationManager.tr(
+                            "Управляйте дневными лимитами, расписаниями сна и блокируйте игры в один клик.",
+                            "Manage daily limits, bedtime schedules, and block games in one tap."
+                        )
                     )
                 }
                 .padding(.horizontal, 20)
@@ -69,7 +85,7 @@ public struct SetupGuideView: View {
             }
             
             Button(action: onContinue) {
-                Text("Понятно, продолжить")
+                Text(localizationManager.tr("Понятно, продолжить", "Got It, Continue"))
                     .font(.headline)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)

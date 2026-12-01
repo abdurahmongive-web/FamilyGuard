@@ -9,6 +9,7 @@ import SwiftUI
 public struct ParentChoreCreatorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var rewardService = ChoreRewardService.shared
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var taskTitle: String = ""
     @State private var selectedMinutes: Int = 30
@@ -40,14 +41,14 @@ public struct ParentChoreCreatorSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
-                Section(header: Text("Условие задания")) {
-                    TextField("Например: Выучить стихотворение, помыть посуду...", text: $taskTitle)
+                Section(header: Text(localizationManager.tr("Условие задания", "Quest Description"))) {
+                    TextField(localizationManager.tr("Например: Выучить стихотворение, помыть посуду...", "e.g. Read 20 pages, clean room..."), text: $taskTitle)
                         .font(.body)
                 }
                 
                 Section(
-                    header: Text("Награда (сколько минут добавить)"),
-                    footer: Text("Допустимое значение вручную: от 5 до 480 минут (8 часов).")
+                    header: Text(localizationManager.tr("Награда (сколько минут добавить)", "Reward (minutes to grant)")),
+                    footer: Text(localizationManager.tr("Допустимое значение вручную: от 5 до 480 минут (8 часов).", "Allowed custom range: 5 to 480 minutes (8 hours)."))
                 ) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -56,7 +57,7 @@ public struct ParentChoreCreatorSheet: View {
                                     selectedMinutes = mins
                                     isCustomMinutes = false
                                 }) {
-                                    Text("+\(mins) мин")
+                                    Text(localizationManager.tr("+\(mins) мин", "+\(mins) min"))
                                         .font(.subheadline)
                                         .fontWeight(.bold)
                                         .foregroundColor(selectedMinutes == mins && !isCustomMinutes ? .white : .primary)
@@ -71,11 +72,11 @@ public struct ParentChoreCreatorSheet: View {
                         .padding(.vertical, 4)
                     }
                     
-                    Toggle("Ввести своё время вручную", isOn: $isCustomMinutes)
+                    Toggle(localizationManager.tr("Ввести своё время вручную", "Enter custom minutes"), isOn: $isCustomMinutes)
                     
                     if isCustomMinutes {
                         HStack {
-                            TextField("От 5 до 480", text: $customMinutesText)
+                            TextField(localizationManager.tr("От 5 до 480", "5 to 480"), text: $customMinutesText)
                                 .keyboardType(.numberPad)
                                 .onChange(of: customMinutesText) { newValue in
                                     let digits = String(newValue.filter(\.isNumber).prefix(4))
@@ -83,27 +84,27 @@ public struct ParentChoreCreatorSheet: View {
                                         customMinutesText = digits
                                     }
                                 }
-                            Text("минут")
+                            Text(localizationManager.tr("минут", "minutes"))
                                 .foregroundColor(.secondary)
                         }
                         
                         if !customMinutesText.isEmpty && !isCustomMinutesValid {
-                            Text("Введите число от 5 до 480 минут")
+                            Text(localizationManager.tr("Введите число от 5 до 480 минут", "Enter a number between 5 and 480 minutes"))
                                 .font(.caption)
                                 .foregroundColor(.red)
                         }
                     }
                 }
             }
-            .navigationTitle("Новое задание")
+            .navigationTitle(localizationManager.tr("Новое задание", "New Quest"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
                 }
                 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Создать") {
+                    Button(localizationManager.tr("Создать", "Create")) {
                         let finalMinutes = isCustomMinutes ? (parsedCustomMinutes ?? 30) : selectedMinutes
                         let trimmedTitle = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmedTitle.isEmpty {

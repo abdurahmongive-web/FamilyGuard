@@ -12,6 +12,8 @@ import Combine
 
 public struct QuickPasscodeModalView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var managedSettingsService = ManagedSettingsService.shared
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     @State private var enteredCode: String = ""
     @State private var isCodeValid = false
     @State private var errorMessage: String?
@@ -47,7 +49,9 @@ public struct QuickPasscodeModalView: View {
                 .padding(.top, 24)
                 
                 VStack(spacing: 6) {
-                    Text(isLockedOut ? "Ввод временно заблокирован" : "Родительский доступ")
+                    Text(isLockedOut
+                         ? localizationManager.tr("Ввод временно заблокирован", "Entry Temporarily Locked")
+                         : localizationManager.tr("Родительский доступ", "Guardian Access"))
                         .font(.title2)
                         .fontWeight(.bold)
                     
@@ -59,18 +63,21 @@ public struct QuickPasscodeModalView: View {
                 }
                 
                 if !isConfigured {
-                    Text("Опекун ещё не задал 4-значный код в разделе «Дополнительные опции».")
+                    Text(localizationManager.tr(
+                        "Опекун ещё не задал 4-значный код в разделе «Безопасность и опции».",
+                        "Guardian has not set a 4-digit passcode in Security & Options yet."
+                    ))
                         .font(.callout)
                         .foregroundColor(.orange)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 } else if isLockedOut {
                     VStack(spacing: 8) {
-                        Text("\(lockoutSecondsRemaining) сек.")
+                        Text(localizationManager.tr("\(lockoutSecondsRemaining) сек.", "\(lockoutSecondsRemaining) sec"))
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .foregroundColor(.red)
                             .monospacedDigit()
-                        Text("Защита от подбора активна")
+                        Text(localizationManager.tr("Защита от подбора активна", "Brute-force protection active"))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -87,6 +94,7 @@ public struct QuickPasscodeModalView: View {
                             let digitsOnly = String(newValue.filter(\.isNumber).prefix(4))
                             if digitsOnly != newValue {
                                 enteredCode = digitsOnly
+                                return
                             }
                             if digitsOnly.count == 4 {
                                 verifyCode(digitsOnly)
@@ -100,11 +108,26 @@ public struct QuickPasscodeModalView: View {
                     }
                 } else {
                     VStack(spacing: 12) {
-                        Text("Выберите действие:")
+                        Text(localizationManager.tr("Выберите действие:", "Choose an action:"))
                             .font(.headline)
                         
-                        Button("+15 минут") {
-                            ManagedSettingsService.shared.grantBonusTime(minutes: 15)
+                        if managedSettingsService.isBlockNowActive {
+                            Button(localizationManager.tr("Снять мгновенную блокировку", "Remove Instant Block")) {
+                                managedSettingsService.unblock()
+                                dismiss()
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(Color.red)
+                            .foregroundColor(.white)
+                            .cornerRadius(12)
+                        }
+                        
+                        Button(localizationManager.tr("+15 минут", "+15 minutes")) {
+                            if managedSettingsService.isBlockNowActive {
+                                managedSettingsService.unblock()
+                            }
+                            managedSettingsService.grantBonusTime(minutes: 15)
                             dismiss()
                         }
                         .frame(maxWidth: .infinity)
@@ -113,8 +136,11 @@ public struct QuickPasscodeModalView: View {
                         .foregroundColor(.blue)
                         .cornerRadius(12)
                         
-                        Button("+30 минут") {
-                            ManagedSettingsService.shared.grantBonusTime(minutes: 30)
+                        Button(localizationManager.tr("+30 минут", "+30 minutes")) {
+                            if managedSettingsService.isBlockNowActive {
+                                managedSettingsService.unblock()
+                            }
+                            managedSettingsService.grantBonusTime(minutes: 30)
                             dismiss()
                         }
                         .frame(maxWidth: .infinity)
@@ -123,8 +149,11 @@ public struct QuickPasscodeModalView: View {
                         .foregroundColor(.blue)
                         .cornerRadius(12)
                         
-                        Button("+1 час") {
-                            ManagedSettingsService.shared.grantBonusTime(minutes: 60)
+                        Button(localizationManager.tr("+1 час", "+1 hour")) {
+                            if managedSettingsService.isBlockNowActive {
+                                managedSettingsService.unblock()
+                            }
+                            managedSettingsService.grantBonusTime(minutes: 60)
                             dismiss()
                         }
                         .frame(maxWidth: .infinity)
@@ -133,8 +162,11 @@ public struct QuickPasscodeModalView: View {
                         .foregroundColor(.blue)
                         .cornerRadius(12)
                         
-                        Button("Снять ограничения на сегодня") {
-                            ManagedSettingsService.shared.removeDailyLimitForToday()
+                        Button(localizationManager.tr("Снять ограничения на сегодня", "Remove Restrictions Today")) {
+                            if managedSettingsService.isBlockNowActive {
+                                managedSettingsService.unblock()
+                            }
+                            managedSettingsService.removeDailyLimitForToday()
                             dismiss()
                         }
                         .frame(maxWidth: .infinity)
@@ -148,15 +180,16 @@ public struct QuickPasscodeModalView: View {
                 
                 Spacer()
             }
-            .navigationTitle("Код Опекуна")
+            .navigationTitle(localizationManager.tr("Код Опекуна", "Guardian Passcode"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
                 }
             }
             .onAppear {
                 refreshLockoutState()
+                managedSettingsService.refreshFromStorage()
             }
             .onReceive(timer) { _ in
                 if lockoutSecondsRemaining > 0 {
@@ -166,20 +199,28 @@ public struct QuickPasscodeModalView: View {
         }
     }
     
+    @MainActor
     private var headerSubtitle: String {
         if !isConfigured {
-            return "Быстрый родительский код не настроен"
+            return localizationManager.tr("Быстрый родительский код не настроен", "Quick guardian passcode is not configured")
         }
         if isLockedOut {
-            return "Слишком много неверных попыток. Подождите окончания таймера."
+            return localizationManager.tr(
+                "Слишком много неверных попыток. Подождите окончания таймера.",
+                "Too many failed attempts. Please wait for the timer."
+            )
         }
-        return "Введите 4-значный код опекуна для быстрого управления на этом устройстве"
+        return localizationManager.tr(
+            "Введите 4-значный код опекуна для быстрого управления на этом устройстве",
+            "Enter the 4-digit guardian passcode for quick access on this device"
+        )
     }
     
     private func refreshLockoutState() {
         lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
     }
     
+    @MainActor
     private func verifyCode(_ code: String) {
         guard !isLockedOut else { return }
         if SecurityService.shared.verifyQuickPasscode(code) {
@@ -197,7 +238,10 @@ public struct QuickPasscodeModalView: View {
                 lockoutSecondsRemaining = result.lockoutSeconds
                 errorMessage = nil
             } else {
-                errorMessage = "Неверный код (попытка \(result.failedAttempts) из \(maxAttempts))"
+                errorMessage = localizationManager.tr(
+                    "Неверный код (попытка \(result.failedAttempts) из \(maxAttempts))",
+                    "Incorrect passcode (attempt \(result.failedAttempts) of \(maxAttempts))"
+                )
             }
         }
     }

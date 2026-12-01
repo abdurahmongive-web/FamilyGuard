@@ -15,6 +15,7 @@ struct LimitListView: View {
     @State private var alertMessage: String = ""
     
     @EnvironmentObject var deviceActivityService: DeviceActivityService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - Body
     
@@ -26,7 +27,7 @@ struct LimitListView: View {
                 limitsListView
             }
         }
-        .navigationTitle("Daily Limits")
+        .navigationTitle(localizationManager.tr("Дневные лимиты", "Daily Limits"))
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink {
@@ -41,8 +42,8 @@ struct LimitListView: View {
         .onAppear {
             loadLimits()
         }
-        .alert("Monitoring Error", isPresented: $showErrorAlert) {
-            Button("OK", role: .cancel) { }
+        .alert(localizationManager.tr("Ошибка мониторинга", "Monitoring Error"), isPresented: $showErrorAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
             Text(alertMessage)
         }
@@ -50,6 +51,7 @@ struct LimitListView: View {
     
     // MARK: - Subviews
     
+    @MainActor
     private var limitsListView: some View {
         List {
             ForEach($limits) { $limit in
@@ -60,6 +62,7 @@ struct LimitListView: View {
         .listStyle(.insetGrouped)
     }
     
+    @MainActor
     private func limitRow(limit: Binding<AppLimit>) -> some View {
         HStack {
             NavigationLink {
@@ -83,7 +86,7 @@ struct LimitListView: View {
                         let totalCount = appCount + catCount + webCount
                         
                         if totalCount > 0 {
-                            Text("\(totalCount) items")
+                            Text(localizationManager.tr("\(totalCount) эл.", "\(totalCount) items"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -91,37 +94,30 @@ struct LimitListView: View {
                 }
             }
             
-            Toggle("", isOn: limit.isEnabled)
-                .labelsHidden()
-                .onChange(of: limit.wrappedValue.isEnabled) { isEnabled in
-                    if isEnabled {
-                        let started = deviceActivityService.startDailyLimitMonitoring(for: limit.wrappedValue)
-                        if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
-                            limit.wrappedValue.isEnabled = false
-                            saveLimits()
-                            alertMessage = error
-                            showErrorAlert = true
-                            return
-                        }
-                    } else {
-                        deviceActivityService.stopDailyLimitMonitoring(for: limit.wrappedValue)
-                    }
-                    saveLimits()
-                    ManagedSettingsService.shared.syncDailyLimitStoreAfterRuleChange()
+            Toggle("", isOn: Binding(
+                get: { limit.wrappedValue.isEnabled },
+                set: { newValue in
+                    setLimitEnabled(newValue, for: limit.wrappedValue.id)
                 }
+            ))
+            .labelsHidden()
         }
         .padding(.vertical, 4)
     }
     
+    @MainActor
     private var emptyStateView: some View {
         VStack(spacing: 16) {
             Image(systemName: "timer")
                 .font(.system(size: 48))
                 .foregroundColor(.secondary)
-            Text("No Limits Set")
+            Text(localizationManager.tr("Лимиты не заданы", "No Limits Set"))
                 .font(.title3)
                 .fontWeight(.bold)
-            Text("Set daily usage limits for apps and categories. Tap '+' to create your first limit.")
+            Text(localizationManager.tr(
+                "Задайте дневные лимиты времени для приложений и категорий. Нажмите '+', чтобы создать первый лимит.",
+                "Set daily usage limits for apps and categories. Tap '+' to create your first limit."
+            ))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -131,7 +127,7 @@ struct LimitListView: View {
                     upsertLimit(newLimit)
                 }
             } label: {
-                Text("Create First Limit")
+                Text(localizationManager.tr("Создать первый лимит", "Create First Limit"))
                     .fontWeight(.semibold)
             }
             .buttonStyle(.borderedProminent)
@@ -158,6 +154,30 @@ struct LimitListView: View {
         saveLimits()
     }
     
+    @MainActor
+    private func setLimitEnabled(_ isEnabled: Bool, for limitID: UUID) {
+        guard let index = limits.firstIndex(where: { $0.id == limitID }) else { return }
+        guard limits[index].isEnabled != isEnabled else { return }
+        
+        limits[index].isEnabled = isEnabled
+        saveLimits()
+        
+        if isEnabled {
+            let started = deviceActivityService.startDailyLimitMonitoring(for: limits[index])
+            if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+                limits[index].isEnabled = false
+                saveLimits()
+                alertMessage = error
+                showErrorAlert = true
+                return
+            }
+        } else {
+            deviceActivityService.stopDailyLimitMonitoring(for: limits[index])
+        }
+        ManagedSettingsService.shared.syncDailyLimitStoreAfterRuleChange()
+    }
+    
+    @MainActor
     private func deleteLimit(at offsets: IndexSet) {
         for index in offsets {
             let limit = limits[index]

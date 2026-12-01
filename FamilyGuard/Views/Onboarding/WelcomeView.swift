@@ -38,6 +38,7 @@ struct WelcomeView: View {
     /// Зачем это нужно: чтобы любой экран мог прочитать или изменить глобальное состояние
     /// приложения, не передавая его вручную через каждый инициализатор.
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var localizationManager = LocalizationManager.shared
 
     // MARK: - Внутреннее состояние анимации
 
@@ -142,7 +143,7 @@ struct WelcomeView: View {
 
                 // `Text(...)` — базовый элемент SwiftUI для отображения текста.
                 // Строковый литерал в кавычках — это текст, который увидит пользователь.
-                Text("Protect your family's screen time")
+                Text(localizationManager.tr("Защитите экранное время вашей семьи", "Protect your family's screen time"))
                     // `.font(.largeTitle)` — предустановленный стиль шрифта iOS.
                     // `.largeTitle` — самый крупный стандартный заголовок.
                     // Он автоматически адаптируется к настройкам Dynamic Type пользователя
@@ -159,7 +160,10 @@ struct WelcomeView: View {
 
                 // ── Подзаголовок ──
 
-                Text("FamilyGuard helps you manage your child's device using Apple's Screen Time technology.")
+                Text(localizationManager.tr(
+                    "FamilyGuard помогает управлять устройством ребёнка с помощью технологии Apple Screen Time.",
+                    "FamilyGuard helps you manage your child's device using Apple's Screen Time technology."
+                ))
                     // `.font(.body)` — стандартный размер шрифта для основного текста.
                     .font(.body)
                     .multilineTextAlignment(.center)
@@ -188,7 +192,7 @@ struct WelcomeView: View {
                     // Содержимое кнопки — текст с иконкой.
                     // `HStack` располагает элементы горизонтально (в строку).
                     HStack(spacing: 8) {
-                        Text("Get Started")
+                        Text(localizationManager.tr("Начать", "Get Started"))
                             .fontWeight(.semibold)
 
                         // Стрелка вправо — подсказывает пользователю, что кнопка

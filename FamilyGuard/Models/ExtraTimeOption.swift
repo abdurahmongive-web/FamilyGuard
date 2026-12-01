@@ -27,6 +27,18 @@ public enum ExtraTimeOption: Identifiable, CaseIterable {
         case .unlimitedToday: return "Снять лимит до конца дня"
         }
     }
+
+    public func title(for language: AppLanguage) -> String {
+        let isRu = language == .russian
+        switch self {
+        case .minutes15: return isRu ? "+15 минут" : "+15 minutes"
+        case .minutes30: return isRu ? "+30 минут" : "+30 minutes"
+        case .hour1: return isRu ? "+1 час" : "+1 hour"
+        case .hours2: return isRu ? "+2 часа" : "+2 hours"
+        case .hours3: return isRu ? "+3 часа" : "+3 hours"
+        case .unlimitedToday: return isRu ? "Снять лимит до конца дня" : "Remove limit for today"
+        }
+    }
     
     public var minutes: Int {
         switch self {

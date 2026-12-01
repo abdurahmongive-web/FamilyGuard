@@ -19,8 +19,8 @@ public final class ChoreRewardService: ObservableObject {
     @Published public var chores: [ChoreTask] = []
     
     private init() {
-        loadChores()
-        if chores.isEmpty {
+        let hasExistingData = loadChores()
+        if !hasExistingData && !AppGroupStorage.shared.hasChoresSeeded() {
             seedDefaultChores()
         }
     }
@@ -93,12 +93,15 @@ public final class ChoreRewardService: ObservableObject {
         }
     }
     
-    private func loadChores() {
+    @discardableResult
+    private func loadChores() -> Bool {
         guard let data = AppGroupStorage.shared.loadChoresData() ?? UserDefaults.standard.data(forKey: storageKey),
               let loaded = try? JSONDecoder().decode([ChoreTask].self, from: data) else {
-            return
+            return false
         }
         self.chores = loaded
+        AppGroupStorage.shared.setChoresSeeded(true)
+        return true
     }
     
     private func seedDefaultChores() {
@@ -107,6 +110,7 @@ public final class ChoreRewardService: ObservableObject {
             ChoreTask(title: "Убрать в своей комнате", rewardMinutes: 30),
             ChoreTask(title: "Почитать книгу 30 минут", rewardMinutes: 30)
         ]
+        AppGroupStorage.shared.setChoresSeeded(true)
         saveChores()
     }
 }

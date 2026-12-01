@@ -25,6 +25,7 @@ struct RoleSelectionView: View {
     /// все представления, которые от него зависят, автоматически перерисовываются.
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var familyControlsService: FamilyControlsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
 
     // MARK: - Внутреннее состояние
 
@@ -48,14 +49,14 @@ struct RoleSelectionView: View {
             // Внутренний `VStack` группирует заголовок и подзаголовок
             // с меньшим расстоянием между ними (spacing: 8).
             VStack(spacing: 8) {
-                Text("Who are you?")
+                Text(localizationManager.tr("Кто вы?", "Who are you?"))
                     // `.font(.largeTitle.bold())` — комбинация: сначала применяется
                     // стиль `.largeTitle`, затем к нему добавляется жирное начертание.
                     // Это эквивалентно `.font(.largeTitle)` + `.fontWeight(.bold)`,
                     // но записано более компактно.
                     .font(.largeTitle.bold())
 
-                Text("Select your role to continue")
+                Text(localizationManager.tr("Выберите роль, чтобы продолжить", "Select your role to continue"))
                     .font(.subheadline)
                     // `.foregroundStyle(.secondary)` — серый цвет текста,
                     // который адаптируется к Light/Dark Mode.
@@ -78,8 +79,11 @@ struct RoleSelectionView: View {
                 // он делает код `body` чище и легче для чтения.
                 roleCard(
                     icon: "person.badge.shield.checkmark",
-                    title: "Parent / Guardian",
-                    description: "Manage your child's screen time, set limits and schedules",
+                    title: localizationManager.tr("Родитель / Опекун", "Parent / Guardian"),
+                    description: localizationManager.tr(
+                        "Управляйте экранным временем ребёнка, задавайте лимиты и расписания",
+                        "Manage your child's screen time, set limits and schedules"
+                    ),
                     accentColor: .blue
                 ) {
                     // Замыкание `action`, которое выполнится при нажатии на карточку.
@@ -92,8 +96,11 @@ struct RoleSelectionView: View {
 
                 roleCard(
                     icon: "face.smiling",
-                    title: "Child",
-                    description: "View your screen time and active restrictions",
+                    title: localizationManager.tr("Ребёнок", "Child"),
+                    description: localizationManager.tr(
+                        "Просматривайте экранное время и активные ограничения",
+                        "View your screen time and active restrictions"
+                    ),
                     accentColor: .green
                 ) {
                     Task {
@@ -106,7 +113,7 @@ struct RoleSelectionView: View {
             .padding(.horizontal, 24)
 
             if isAuthorizingChild {
-                ProgressView("Configuring child device...")
+                ProgressView(localizationManager.tr("Настройка устройства ребёнка...", "Configuring child device..."))
                     .font(.subheadline)
             }
 
@@ -122,22 +129,33 @@ struct RoleSelectionView: View {
                 isAnimating = true
             }
         }
-        .alert("Child Authorization Required", isPresented: $showChildAuthAlert) {
-            Button("OK", role: .cancel) { }
+        .alert(localizationManager.tr("Требуется авторизация ребёнка", "Child Authorization Required"), isPresented: $showChildAuthAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
-            Text(childAuthError ?? "Please approve Family Controls authorization for this child device.")
+            Text(childAuthError ?? localizationManager.tr(
+                "Подтвердите разрешение Family Controls для устройства ребёнка.",
+                "Please approve Family Controls authorization for this child device."
+            ))
         }
     }
 
     @MainActor
     private func handleChildRoleSelection() async {
+        guard !isAuthorizingChild else { return }
         isAuthorizingChild = true
-        await familyControlsService.requestChildAuthorization()
+        if AppGroupStorage.shared.isAppGroupAvailable {
+            await familyControlsService.requestChildAuthorization()
+        } else {
+            familyControlsService.clearError()
+        }
         _ = await NotificationService.shared.requestPermission()
         isAuthorizingChild = false
         
         if AppGroupStorage.shared.isAppGroupAvailable && !familyControlsService.isAuthorized {
-            childAuthError = familyControlsService.errorMessage ?? "Screen Time child authorization was not granted."
+            childAuthError = familyControlsService.errorMessage ?? localizationManager.tr(
+                "Авторизация Screen Time для ребёнка не была выдана.",
+                "Screen Time child authorization was not granted."
+            )
             showChildAuthAlert = true
             return
         }

@@ -34,12 +34,15 @@ public struct OptionalFeaturesSettingsView: View {
     
     public var body: some View {
         Form {
-            // Опция 1: Режим учёбы
+                    // Опция 1: Режим учёбы
             Section(
-                header: Text("Опция 1: Учёба и фокус"),
-                footer: Text("Ограничивает выбранные развлекательные приложения и сайты на время учёбы.")
+                header: Text(localizationManager.tr("Опция 1: Учёба и фокус", "Option 1: Study & Focus")),
+                footer: Text(localizationManager.tr(
+                    "Ограничивает выбранные развлекательные приложения и сайты на время учёбы.",
+                    "Restricts selected entertainment apps and websites during study time."
+                ))
             ) {
-                Toggle("Режим фокуса на учёбе", isOn: Binding(
+                Toggle(localizationManager.tr("Режим фокуса на учёбе", "Study Focus Mode"), isOn: Binding(
                     get: { parentalSettingsService.settings.isStudyFocusEnabled },
                     set: { enabled in
                         if enabled && !familyControlsService.hasSelection {
@@ -53,10 +56,13 @@ public struct OptionalFeaturesSettingsView: View {
             
             // Опция 2: Быстрый 4-значный код на телефоне ребёнка
             Section(
-                header: Text("Опция 2: Быстрый код на детском устройстве"),
-                footer: Text("Позволяет опекуну ввести заданный 4-значный код прямо на телефоне ребёнка для быстрой выдачи времени.")
+                header: Text(localizationManager.tr("Опция 2: Быстрый код на детском устройстве", "Option 2: Quick Passcode on Child Device")),
+                footer: Text(localizationManager.tr(
+                    "Позволяет опекуну ввести заданный 4-значный код прямо на телефоне ребёнка для быстрой выдачи времени.",
+                    "Allows the guardian to enter a 4-digit passcode on the child's phone to quickly grant extra time."
+                ))
             ) {
-                Toggle("Включить быстрый код", isOn: Binding(
+                Toggle(localizationManager.tr("Включить быстрый код", "Enable Quick Passcode"), isOn: Binding(
                     get: { parentalSettingsService.settings.isQuickPasscodeEnabled },
                     set: { enabled in
                         if enabled && !hasQuickPasscode {
@@ -67,34 +73,42 @@ public struct OptionalFeaturesSettingsView: View {
                     }
                 ))
                 
-                Button(hasQuickPasscode ? "Изменить 4-значный код" : "Задать 4-значный код") {
+                Button(hasQuickPasscode
+                       ? localizationManager.tr("Изменить 4-значный код", "Change 4-Digit Code")
+                       : localizationManager.tr("Задать 4-значный код", "Set 4-Digit Code")) {
                     showQuickPasscodeSetup = true
                 }
             }
             
             // Опция 3: Серия привычек (Streak)
             Section(
-                header: Text("Опция 3: Серия привычек (Streak)"),
-                footer: Text("Считает дни без нарушений, мотивирует ребёнка и открывает бейджи за дисциплину.")
+                header: Text(localizationManager.tr("Опция 3: Серия привычек (Streak)", "Option 3: Habit Streak")),
+                footer: Text(localizationManager.tr(
+                    "Считает дни без нарушений, мотивирует ребёнка и открывает бейджи за дисциплину.",
+                    "Tracks clean days without rule violations and motivates the child with badges."
+                ))
             ) {
-                Toggle("Счётчик хороших привычек", isOn: Binding(
+                Toggle(localizationManager.tr("Счётчик хороших привычек", "Habit Streak Counter"), isOn: Binding(
                     get: { parentalSettingsService.settings.isHabitStreakEnabled },
                     set: { parentalSettingsService.setHabitStreakEnabled($0) }
                 ))
                 
                 if parentalSettingsService.settings.isHabitStreakEnabled {
                     HStack {
-                        Text("Текущая серия")
+                        Text(localizationManager.tr("Текущая серия", "Current Streak"))
                         Spacer()
-                        Text("\(streakService.streak.currentStreakDays) дн. (рекорд: \(streakService.streak.bestStreakDays))")
+                        Text(localizationManager.tr(
+                            "\(streakService.streak.currentStreakDays) дн. (рекорд: \(streakService.streak.bestStreakDays))",
+                            "\(streakService.streak.currentStreakDays) d (best: \(streakService.streak.bestStreakDays))"
+                        ))
                             .foregroundColor(.secondary)
                     }
                     
-                    Button("Засчитать сегодняшний день (+1)") {
+                    Button(localizationManager.tr("Засчитать сегодняшний день (+1)", "Record Clean Day (+1)")) {
                         streakService.recordCleanDay()
                     }
                     
-                    Button("Сбросить серию", role: .destructive) {
+                    Button(localizationManager.tr("Сбросить серию", "Reset Streak"), role: .destructive) {
                         streakService.resetStreak()
                     }
                 }
@@ -102,44 +116,55 @@ public struct OptionalFeaturesSettingsView: View {
             
             // Безопасность опекуна: PIN и экстренное восстановление
             Section(
-                header: Text("Безопасность и восстановление"),
-                footer: Text("Все PIN-коды и ключи восстановления хэшируются с солью и хранятся в системном Keychain.")
+                header: Text(localizationManager.tr("Безопасность и восстановление", "Security & Recovery")),
+                footer: Text(localizationManager.tr(
+                    "Все PIN-коды и ключи восстановления хэшируются с солью и хранятся в системном Keychain.",
+                    "All PIN codes and recovery keys are salted, hashed, and stored in the system Keychain."
+                ))
             ) {
                 HStack {
-                    Text("PIN входа опекуна")
+                    Text(localizationManager.tr("PIN входа опекуна", "Guardian Entry PIN"))
                     Spacer()
-                    Text(hasParentPin ? "Установлен" : "Face ID / пароль устройства")
+                    Text(hasParentPin
+                         ? localizationManager.tr("Установлен", "Set")
+                         : localizationManager.tr("Face ID / пароль устройства", "Face ID / Device Passcode"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
                 
-                Button(hasParentPin ? "Изменить PIN опекуна" : "Задать PIN опекуна") {
+                Button(hasParentPin
+                       ? localizationManager.tr("Изменить PIN опекуна", "Change Guardian PIN")
+                       : localizationManager.tr("Задать PIN опекуна", "Set Guardian PIN")) {
                     showParentPinSetup = true
                 }
                 
                 if hasParentPin {
-                    Button("Удалить PIN опекуна", role: .destructive) {
+                    Button(localizationManager.tr("Удалить PIN опекуна", "Remove Guardian PIN"), role: .destructive) {
                         SecurityService.shared.clearParentPin()
                         refreshSecurityFlags()
                     }
                 }
                 
                 HStack {
-                    Text("Экстренный Мастер-PIN")
+                    Text(localizationManager.tr("Экстренный Мастер-PIN", "Emergency Master PIN"))
                     Spacer()
-                    Text(isRecoveryConfigured ? "Настроен" : "Не настроен")
+                    Text(isRecoveryConfigured
+                         ? localizationManager.tr("Настроен", "Configured")
+                         : localizationManager.tr("Не настроен", "Not Configured"))
                         .font(.caption)
                         .foregroundColor(isRecoveryConfigured ? .green : .orange)
                 }
                 
-                Button(isRecoveryConfigured ? "Обновить Мастер-PIN и ключ" : "Настроить экстренное восстановление") {
+                Button(isRecoveryConfigured
+                       ? localizationManager.tr("Обновить Мастер-PIN и ключ", "Update Master PIN & Key")
+                       : localizationManager.tr("Настроить экстренное восстановление", "Set Up Emergency Recovery")) {
                     showEmergencySetup = true
                 }
             }
             
             // Язык и управление ролью
-            Section(header: Text("Приложение")) {
-                Picker("Язык интерфейса", selection: Binding(
+            Section(header: Text(localizationManager.tr("Приложение", "App"))) {
+                Picker(localizationManager.tr("Язык интерфейса", "Interface Language"), selection: Binding(
                     get: { localizationManager.currentLanguage },
                     set: { localizationManager.setLanguage($0) }
                 )) {
@@ -148,28 +173,31 @@ public struct OptionalFeaturesSettingsView: View {
                     }
                 }
                 
-                Button("Сбросить онбординг и сменить роль", role: .destructive) {
+                Button(localizationManager.tr("Сбросить онбординг и сменить роль", "Reset Onboarding & Switch Role"), role: .destructive) {
                     showResetConfirmation = true
                 }
             }
             
             // Белый список первой необходимости
-            Section(header: Text("Безопасность (Всегда активно)")) {
+            Section(header: Text(localizationManager.tr("Безопасность (Всегда активно)", "Safety (Always Active)"))) {
                 HStack {
                     Image(systemName: "checkmark.shield.fill")
                         .foregroundColor(.green)
                     VStack(alignment: .leading) {
-                        Text("Белый список первой необходимости")
+                        Text(localizationManager.tr("Белый список первой необходимости", "Essential Safety Allowlist"))
                             .font(.subheadline)
                             .fontWeight(.medium)
-                        Text("Звонки родителям, SOS и карты никогда не блокируются")
+                        Text(localizationManager.tr(
+                            "Звонки родителям, SOS и карты никогда не блокируются",
+                            "Calls to parents, SOS, and maps are never blocked"
+                        ))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
             }
         }
-        .navigationTitle("Безопасность и опции")
+        .navigationTitle(localizationManager.tr("Безопасность и опции", "Security & Options"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             refreshSecurityFlags()
@@ -190,18 +218,24 @@ public struct OptionalFeaturesSettingsView: View {
                 refreshSecurityFlags()
             }
         }
-        .alert("Сначала выберите приложения", isPresented: $showNoSelectionAlert) {
-            Button("ОК", role: .cancel) { }
+        .alert(localizationManager.tr("Сначала выберите приложения", "Select Apps First"), isPresented: $showNoSelectionAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
-            Text("Для режима фокуса выберите приложения или категории на Панели Опекуна.")
+            Text(localizationManager.tr(
+                "Для режима фокуса выберите приложения или категории на Панели Опекуна.",
+                "Choose apps or categories on the Guardian Dashboard to use Study Focus Mode."
+            ))
         }
-        .alert("Сбросить онбординг?", isPresented: $showResetConfirmation) {
-            Button("Сбросить", role: .destructive) {
+        .alert(localizationManager.tr("Сбросить онбординг?", "Reset Onboarding?"), isPresented: $showResetConfirmation) {
+            Button(localizationManager.tr("Сбросить", "Reset"), role: .destructive) {
                 appState.reset()
             }
-            Button("Отмена", role: .cancel) { }
+            Button(localizationManager.tr("Отмена", "Cancel"), role: .cancel) { }
         } message: {
-            Text("Вы вернётесь к экрану приветствия и сможете заново выбрать роль устройства.")
+            Text(localizationManager.tr(
+                "Вы вернётесь к экрану приветствия и сможете заново выбрать роль устройства.",
+                "You will return to the welcome screen and can choose the device role again."
+            ))
         }
     }
     
@@ -216,6 +250,7 @@ public struct OptionalFeaturesSettingsView: View {
 
 private struct QuickPasscodeSetupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     let onConfigured: () -> Void
     
     @State private var code: String = ""
@@ -226,17 +261,20 @@ private struct QuickPasscodeSetupSheet: View {
         NavigationStack {
             Form {
                 Section(
-                    header: Text("Новый 4-значный код"),
-                    footer: Text("Этот код позволит опекуну быстро выдать дополнительное время на телефоне ребёнка.")
+                    header: Text(localizationManager.tr("Новый 4-значный код", "New 4-Digit Passcode")),
+                    footer: Text(localizationManager.tr(
+                        "Этот код позволит опекуну быстро выдать дополнительное время на телефоне ребёнка.",
+                        "This code lets the guardian quickly grant extra time on the child's device."
+                    ))
                 ) {
-                    SecureField("4 цифры", text: $code)
+                    SecureField(localizationManager.tr("4 цифры", "4 digits"), text: $code)
                         .keyboardType(.numberPad)
                         .onChange(of: code) { newValue in
                             let filtered = String(newValue.filter(\.isNumber).prefix(4))
                             if filtered != newValue { code = filtered }
                         }
                     
-                    SecureField("Повторите код", text: $confirmCode)
+                    SecureField(localizationManager.tr("Повторите код", "Confirm code"), text: $confirmCode)
                         .keyboardType(.numberPad)
                         .onChange(of: confirmCode) { newValue in
                             let filtered = String(newValue.filter(\.isNumber).prefix(4))
@@ -252,27 +290,27 @@ private struct QuickPasscodeSetupSheet: View {
                     }
                 }
             }
-            .navigationTitle("Быстрый код")
+            .navigationTitle(localizationManager.tr("Быстрый код", "Quick Passcode"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
+                    Button(localizationManager.tr("Сохранить", "Save")) {
                         guard code.count == 4, code.allSatisfy(\.isNumber) else {
-                            errorText = "Код должен состоять ровно из 4 цифр."
+                            errorText = localizationManager.tr("Код должен состоять ровно из 4 цифр.", "Code must be exactly 4 digits.")
                             return
                         }
                         guard code == confirmCode else {
-                            errorText = "Коды не совпадают."
+                            errorText = localizationManager.tr("Коды не совпадают.", "Codes do not match.")
                             return
                         }
                         if SecurityService.shared.setQuickPasscode(code) {
                             onConfigured()
                             dismiss()
                         } else {
-                            errorText = "Не удалось сохранить код в Keychain."
+                            errorText = localizationManager.tr("Не удалось сохранить код в Keychain.", "Failed to save code to Keychain.")
                         }
                     }
                     .fontWeight(.bold)
@@ -286,6 +324,7 @@ private struct QuickPasscodeSetupSheet: View {
 
 private struct ParentPinSetupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     let onSaved: () -> Void
     
     @State private var pin: String = ""
@@ -296,17 +335,20 @@ private struct ParentPinSetupSheet: View {
         NavigationStack {
             Form {
                 Section(
-                    header: Text("PIN опекуна (4–6 цифр)"),
-                    footer: Text("Запрашивается при входе в Панель Опекуна, если биометрия недоступна или отменена.")
+                    header: Text(localizationManager.tr("PIN опекуна (4–6 цифр)", "Guardian PIN (4–6 digits)")),
+                    footer: Text(localizationManager.tr(
+                        "Запрашивается при входе в Панель Опекуна, если биометрия недоступна или отменена.",
+                        "Requested when entering Guardian Dashboard if biometrics are unavailable or canceled."
+                    ))
                 ) {
-                    SecureField("Введите 4–6 цифр", text: $pin)
+                    SecureField(localizationManager.tr("Введите 4–6 цифр", "Enter 4–6 digits"), text: $pin)
                         .keyboardType(.numberPad)
                         .onChange(of: pin) { newValue in
                             let filtered = String(newValue.filter(\.isNumber).prefix(6))
                             if filtered != newValue { pin = filtered }
                         }
                     
-                    SecureField("Повторите PIN", text: $confirmPin)
+                    SecureField(localizationManager.tr("Повторите PIN", "Confirm PIN"), text: $confirmPin)
                         .keyboardType(.numberPad)
                         .onChange(of: confirmPin) { newValue in
                             let filtered = String(newValue.filter(\.isNumber).prefix(6))
@@ -322,27 +364,27 @@ private struct ParentPinSetupSheet: View {
                     }
                 }
             }
-            .navigationTitle("PIN опекуна")
+            .navigationTitle(localizationManager.tr("PIN опекуна", "Guardian PIN"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
+                    Button(localizationManager.tr("Сохранить", "Save")) {
                         guard (4...6).contains(pin.count), pin.allSatisfy(\.isNumber) else {
-                            errorText = "PIN должен содержать от 4 до 6 цифр."
+                            errorText = localizationManager.tr("PIN должен содержать от 4 до 6 цифр.", "PIN must be 4 to 6 digits.")
                             return
                         }
                         guard pin == confirmPin else {
-                            errorText = "PIN-коды не совпадают."
+                            errorText = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
                             return
                         }
                         if SecurityService.shared.setParentPin(pin) {
                             onSaved()
                             dismiss()
                         } else {
-                            errorText = "Не удалось сохранить PIN в Keychain."
+                            errorText = localizationManager.tr("Не удалось сохранить PIN в Keychain.", "Failed to save PIN to Keychain.")
                         }
                     }
                     .fontWeight(.bold)
@@ -356,6 +398,7 @@ private struct ParentPinSetupSheet: View {
 
 private struct EmergencyRecoverySetupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     let onSaved: () -> Void
     
     @State private var masterPin: String = ""
@@ -370,15 +413,20 @@ private struct EmergencyRecoverySetupSheet: View {
             Form {
                 if let key = generatedKey {
                     Section(
-                        header: Text("Аварийный Recovery Key"),
-                        footer: Text("Запишите или сохраните этот ключ в надёжном месте. Повторно посмотреть его нельзя — в устройстве хранится только криптографический хэш.")
+                        header: Text(localizationManager.tr("Аварийный Recovery Key", "Emergency Recovery Key")),
+                        footer: Text(localizationManager.tr(
+                            "Запишите или сохраните этот ключ в надёжном месте. Повторно посмотреть его нельзя — в устройстве хранится только криптографический хэш.",
+                            "Write down or save this key safely. It cannot be viewed again — only its cryptographic hash is stored on the device."
+                        ))
                     ) {
                         Text(key)
                             .font(.headline.monospaced())
                             .foregroundColor(.blue)
                             .padding(.vertical, 4)
                         
-                        Button(copiedKey ? "Скопировано ✅" : "Скопировать ключ") {
+                        Button(copiedKey
+                               ? localizationManager.tr("Скопировано ✅", "Copied ✅")
+                               : localizationManager.tr("Скопировать ключ", "Copy Key")) {
                             UIPasteboard.general.setItems(
                                 [[UIPasteboard.typeAutomatic: key]],
                                 options: [.expirationDate: Date().addingTimeInterval(120)]
@@ -388,17 +436,20 @@ private struct EmergencyRecoverySetupSheet: View {
                     }
                 } else {
                     Section(
-                        header: Text("Мастер-PIN (6 цифр)"),
-                        footer: Text("Используется на экране «Экстренное восстановление» для мгновенного снятия всех ограничений при утере телефона опекуна.")
+                        header: Text(localizationManager.tr("Мастер-PIN (6 цифр)", "Master PIN (6 digits)")),
+                        footer: Text(localizationManager.tr(
+                            "Используется на экране «Экстренное восстановление» для мгновенного снятия всех ограничений при утере телефона опекуна.",
+                            "Used in Emergency Recovery to immediately clear all restrictions if the guardian's phone is lost."
+                        ))
                     ) {
-                        SecureField("6 цифр", text: $masterPin)
+                        SecureField(localizationManager.tr("6 цифр", "6 digits"), text: $masterPin)
                             .keyboardType(.numberPad)
                             .onChange(of: masterPin) { newValue in
                                 let filtered = String(newValue.filter(\.isNumber).prefix(6))
                                 if filtered != newValue { masterPin = filtered }
                             }
                         
-                        SecureField("Повторите 6 цифр", text: $confirmPin)
+                        SecureField(localizationManager.tr("Повторите 6 цифр", "Confirm 6 digits"), text: $confirmPin)
                             .keyboardType(.numberPad)
                             .onChange(of: confirmPin) { newValue in
                                 let filtered = String(newValue.filter(\.isNumber).prefix(6))
@@ -406,10 +457,10 @@ private struct EmergencyRecoverySetupSheet: View {
                             }
                     }
                     
-                    Section(header: Text("Резервный контакт (опционально)")) {
-                        TextField("Email опекуна", text: $backupEmail)
+                    Section(header: Text(localizationManager.tr("Резервный контакт (опционально)", "Backup Contact (Optional)"))) {
+                        TextField(localizationManager.tr("Email опекуна", "Guardian Email"), text: $backupEmail)
                             .keyboardType(.emailAddress)
-                            .autocapitalization(.none)
+                            .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                     
@@ -422,24 +473,29 @@ private struct EmergencyRecoverySetupSheet: View {
                     }
                 }
             }
-            .navigationTitle("Экстренный доступ")
+            .navigationTitle(localizationManager.tr("Экстренный доступ", "Emergency Access"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(generatedKey == nil ? "Отмена" : "Готово") {
+                    Button(generatedKey == nil
+                           ? localizationManager.tr("Отмена", "Cancel")
+                           : localizationManager.tr("Готово", "Done")) {
                         dismiss()
                     }
                 }
                 
                 if generatedKey == nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Создать") {
+                        Button(localizationManager.tr("Создать", "Create")) {
                             guard masterPin.count == 6, masterPin.allSatisfy(\.isNumber) else {
-                                errorText = "Мастер-PIN должен состоять ровно из 6 цифр."
+                                errorText = localizationManager.tr(
+                                    "Мастер-PIN должен состоять ровно из 6 цифр.",
+                                    "Master PIN must be exactly 6 digits."
+                                )
                                 return
                             }
                             guard masterPin == confirmPin else {
-                                errorText = "PIN-коды не совпадают."
+                                errorText = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
                                 return
                             }
                             if let key = EmergencyRecoveryService.shared.setupRecovery(pin: masterPin, email: backupEmail) {
@@ -447,7 +503,10 @@ private struct EmergencyRecoverySetupSheet: View {
                                 generatedKey = key
                                 onSaved()
                             } else {
-                                errorText = "Не удалось сохранить конфигурацию в Keychain."
+                                errorText = localizationManager.tr(
+                                    "Не удалось сохранить конфигурацию в Keychain.",
+                                    "Failed to save configuration to Keychain."
+                                )
                             }
                         }
                         .fontWeight(.bold)

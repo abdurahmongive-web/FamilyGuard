@@ -105,6 +105,8 @@ struct ErrorView: View {
     /// сам решал, как обрабатывать асинхронность (через Task { }, например).
     let retryAction: (() -> Void)?
 
+    @ObservedObject private var localizationManager = LocalizationManager.shared
+
     // MARK: - Инициализатор
 
     /// Создаёт новый ErrorView с заданными параметрами.
@@ -206,7 +208,7 @@ struct ErrorView: View {
                 // Без .accessibilityLabel() VoiceOver прочитал бы техническое имя
                 // иконки ("exclamationmark triangle fill"), что неинформативно.
                 // С меткой "Ошибка" VoiceOver скажет: «Ошибка, изображение».
-                .accessibilityLabel("Ошибка")
+                .accessibilityLabel(localizationManager.tr("Ошибка", "Error"))
 
             // MARK: Заголовок ошибки
 
@@ -299,7 +301,7 @@ struct ErrorView: View {
                     // понимают, что иконка и текст — единое целое.
                     Label {
                         // Текст кнопки.
-                        Text("Попробовать снова")
+                        Text(localizationManager.tr("Попробовать снова", "Try Again"))
                     } icon: {
                         // Иконка кнопки — стрелка обновления (refresh).
                         // "arrow.clockwise" — круговая стрелка по часовой стрелке,

@@ -88,6 +88,7 @@ struct AppPickerView: View {
     /// Если объект не предоставлен — приложение упадёт с ошибкой.
     /// Это осознанный выбор Apple: лучше упасть рано, чем работать неправильно.
     @EnvironmentObject var familyControlsService: FamilyControlsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - Computed Properties (Вычисляемые свойства)
     
@@ -191,22 +192,12 @@ struct AppPickerView: View {
             isPresented: $pickerIsPresented,
             selection: $selection
         )
-        // ────────────────────────────────────────────
-        // МОДИФИКАТОР: onChange — реакция на изменение selection
-        // ────────────────────────────────────────────
-        //
-        // .onChange(of:) вызывается КАЖДЫЙ РАЗ, когда значение selection изменяется.
-        // Это происходит, когда пользователь закрывает FamilyActivityPicker
-        // и Apple обновляет selection новыми выбранными токенами.
-        //
-        // Мы используем этот момент, чтобы сохранить выбор в AppGroupStorage,
-        // чтобы DeviceActivityMonitor Extension мог его прочитать.
-        .onChange(of: selection) { newSelection in
-            // Вызываем метод сервиса, который:
-            // 1. Обновляет @Published свойство activitySelection
-            // 2. Сохраняет selection в App Group (PropertyListEncoder → UserDefaults)
-            // 3. Логирует количество выбранных приложений/категорий/доменов
-            familyControlsService.updateSelection(newSelection)
+        // Синхронизируем выбор и studyFocusStore только после закрытия системного пикера,
+        // чтобы промежуточное снятие всех галочек при смене приложений не отключало Study Focus.
+        .onChange(of: pickerIsPresented) { isPresented in
+            if !isPresented {
+                familyControlsService.updateSelection(selection)
+            }
         }
     }
     
@@ -218,6 +209,7 @@ struct AppPickerView: View {
     /// что триггерит модификатор .familyActivityPicker и открывает системный UI.
     ///
     /// Дизайн: крупная кнопка с иконкой и текстом, с закруглёнными углами.
+    @MainActor
     private var pickerButton: some View {
         
         // Button — базовый компонент кнопки в SwiftUI.
@@ -247,14 +239,14 @@ struct AppPickerView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     
                     // Основной текст кнопки — что делает кнопка.
-                    Text("Select Apps & Categories")
+                    Text(localizationManager.tr("Выбрать приложения и категории", "Select Apps & Categories"))
                         // .fontWeight(.semibold) — полужирный шрифт.
                         // Apple использует полужирный для кнопок действия (action buttons).
                         .fontWeight(.semibold)
                     
                     // Подпись под основным текстом — сколько элементов выбрано.
                     // Помогает пользователю понять текущее состояние без открытия пикера.
-                    Text("\(totalSelectedCount) items selected")
+                    Text(localizationManager.tr("Выбрано: \(totalSelectedCount)", "\(totalSelectedCount) items selected"))
                         // .font(.caption) — маленький шрифт для подписей.
                         // В iOS caption = 12pt, что хорошо читается, но не отвлекает.
                         .font(.caption)
@@ -305,6 +297,7 @@ struct AppPickerView: View {
     ///
     /// Бейджи помогают пользователю быстро оценить масштаб выбора
     /// без необходимости скроллить весь список.
+    @MainActor
     private var countBadgesSection: some View {
         
         // HStack — горизонтальный стек для бейджей.
@@ -316,7 +309,7 @@ struct AppPickerView: View {
             // .blue — синий цвет — стандартный для приложений в iOS.
             countBadge(
                 icon: "app.fill",
-                label: "Apps",
+                label: localizationManager.tr("Прилож.", "Apps"),
                 count: selection.applicationTokens.count,
                 color: .blue
             )
@@ -326,7 +319,7 @@ struct AppPickerView: View {
             // .purple — фиолетовый цвет — для визуального разделения от приложений.
             countBadge(
                 icon: "square.grid.2x2.fill",
-                label: "Categories",
+                label: localizationManager.tr("Категор.", "Categories"),
                 count: selection.categoryTokens.count,
                 color: .purple
             )
@@ -336,7 +329,7 @@ struct AppPickerView: View {
             // .green — зелёный цвет — для визуального разделения.
             countBadge(
                 icon: "globe",
-                label: "Web",
+                label: localizationManager.tr("Сайты", "Web"),
                 count: selection.webDomainTokens.count,
                 color: .green
             )
@@ -352,6 +345,7 @@ struct AppPickerView: View {
     /// Мы не знаем bundle ID приложения — Apple рисует всё сама.
     ///
     /// Если нет выбранных приложений — секция не отображается.
+    @MainActor
     @ViewBuilder
     private var selectedApplicationsSection: some View {
         
@@ -368,7 +362,7 @@ struct AppPickerView: View {
                 
                 // Заголовок секции с иконкой и количеством.
                 sectionHeader(
-                    title: "Selected Applications",
+                    title: localizationManager.tr("Выбранные приложения", "Selected Applications"),
                     icon: "app.fill",
                     count: selection.applicationTokens.count
                 )
@@ -416,6 +410,7 @@ struct AppPickerView: View {
     /// Если родитель выберет категорию "Games", то Apple АВТОМАТИЧЕСКИ
     /// заблокирует ВСЕ игры — даже те, которые будут установлены ПОСЛЕ выбора.
     /// Это мощнее, чем блокировка отдельных приложений.
+    @MainActor
     @ViewBuilder
     private var selectedCategoriesSection: some View {
         
@@ -425,7 +420,7 @@ struct AppPickerView: View {
                 
                 // Заголовок секции категорий.
                 sectionHeader(
-                    title: "Selected Categories",
+                    title: localizationManager.tr("Выбранные категории", "Selected Categories"),
                     icon: "square.grid.2x2.fill",
                     count: selection.categoryTokens.count
                 )
@@ -456,6 +451,7 @@ struct AppPickerView: View {
     /// ВАЖНО: Ограничение веб-доменов работает ТОЛЬКО в Safari!
     /// Другие браузеры (Chrome, Firefox) не подчиняются этим ограничениям.
     /// Поэтому рекомендуется также блокировать альтернативные браузеры.
+    @MainActor
     @ViewBuilder
     private var selectedWebDomainsSection: some View {
         
@@ -465,7 +461,7 @@ struct AppPickerView: View {
                 
                 // Заголовок секции веб-доменов.
                 sectionHeader(
-                    title: "Selected Web Domains",
+                    title: localizationManager.tr("Выбранные сайты", "Selected Web Domains"),
                     icon: "globe",
                     count: selection.webDomainTokens.count
                 )
@@ -496,6 +492,7 @@ struct AppPickerView: View {
     ///
     /// ContentUnavailableView — стандартный компонент Apple для empty state.
     /// Он показывает иконку, заголовок и описание в центре экрана.
+    @MainActor
     private var emptyStateView: some View {
         
         // ContentUnavailableView — рекомендуемый Apple способ показывать пустое состояние.
@@ -504,9 +501,12 @@ struct AppPickerView: View {
             Image(systemName: "app.dashed")
                 .font(.system(size: 44))
                 .foregroundColor(.secondary)
-            Text("No Apps Selected")
+            Text(localizationManager.tr("Приложения не выбраны", "No Apps Selected"))
                 .font(.headline)
-            Text("Tap the button above to choose which apps, categories, and websites to manage.")
+            Text(localizationManager.tr(
+                "Нажмите кнопку выше, чтобы выбрать приложения, категории и сайты для управления.",
+                "Tap the button above to choose which apps, categories, and websites to manage."
+            ))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)

@@ -12,10 +12,18 @@ import Combine
 
 public struct EmergencyRecoveryView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     private enum RecoveryMethod: String, CaseIterable {
-        case masterPin = "Мастер-PIN"
-        case recoveryKey = "Recovery Key"
+        case masterPin
+        case recoveryKey
+
+        func title(for language: AppLanguage) -> String {
+            switch self {
+            case .masterPin: return language == .russian ? "Мастер-PIN" : "Master PIN"
+            case .recoveryKey: return "Recovery Key"
+            }
+        }
     }
     
     @State private var method: RecoveryMethod = .masterPin
@@ -57,7 +65,9 @@ public struct EmergencyRecoveryView: View {
                 .padding(.top, 24)
                 
                 VStack(spacing: 8) {
-                    Text(isLockedOut ? "Ввод временно заблокирован" : "Экстренное восстановление")
+                    Text(isLockedOut
+                         ? localizationManager.tr("Ввод временно заблокирован", "Entry Temporarily Locked")
+                         : localizationManager.tr("Экстренное восстановление", "Emergency Recovery"))
                         .font(.title2)
                         .fontWeight(.bold)
                     
@@ -70,13 +80,19 @@ public struct EmergencyRecoveryView: View {
                 
                 if !isConfigured {
                     VStack(spacing: 12) {
-                        Text("Экстренный Мастер-PIN и Recovery Key ещё не настроены опекуном.")
+                        Text(localizationManager.tr(
+                            "Экстренный Мастер-PIN и Recovery Key ещё не настроены опекуном.",
+                            "Emergency Master PIN and Recovery Key have not been configured by the guardian yet."
+                        ))
                             .font(.callout)
                             .foregroundColor(.orange)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                         
-                        Text("Настроить их можно в Панели Опекуна → «Дополнительные опции».")
+                        Text(localizationManager.tr(
+                            "Настроить их можно в Панели Опекуна → «Безопасность и опции».",
+                            "Configure them in Guardian Dashboard → Security & Options."
+                        ))
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -85,20 +101,20 @@ public struct EmergencyRecoveryView: View {
                     Spacer()
                 } else if isLockedOut {
                     VStack(spacing: 8) {
-                        Text("\(lockoutSecondsRemaining) сек.")
+                        Text(localizationManager.tr("\(lockoutSecondsRemaining) сек.", "\(lockoutSecondsRemaining) sec"))
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .foregroundColor(.red)
                             .monospacedDigit()
-                        Text("Защита от несанкционированного доступа")
+                        Text(localizationManager.tr("Защита от несанкционированного доступа", "Unauthorized access protection"))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding()
                     Spacer()
                 } else {
-                    Picker("Способ восстановления", selection: $method) {
+                    Picker(localizationManager.tr("Способ восстановления", "Recovery Method"), selection: $method) {
                         ForEach(RecoveryMethod.allCases, id: \.self) { item in
-                            Text(item.rawValue).tag(item)
+                            Text(item.title(for: localizationManager.currentLanguage)).tag(item)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -106,7 +122,7 @@ public struct EmergencyRecoveryView: View {
                     
                     VStack(spacing: 12) {
                         if method == .masterPin {
-                            SecureField("Введите 6-значный PIN", text: $pin)
+                            SecureField(localizationManager.tr("Введите 6-значный PIN", "Enter 6-digit PIN"), text: $pin)
                                 .keyboardType(.numberPad)
                                 .font(.title2)
                                 .multilineTextAlignment(.center)
@@ -144,7 +160,7 @@ public struct EmergencyRecoveryView: View {
                     Button {
                         attemptUnlock()
                     } label: {
-                        Text("Разблокировать устройство")
+                        Text(localizationManager.tr("Разблокировать устройство", "Unlock Device"))
                             .font(.headline)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
@@ -157,11 +173,11 @@ public struct EmergencyRecoveryView: View {
                     .padding(.bottom, 20)
                 }
             }
-            .navigationTitle("Аварийный доступ")
+            .navigationTitle(localizationManager.tr("Аварийный доступ", "Emergency Access"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
+                    Button(localizationManager.tr("Закрыть", "Close")) { dismiss() }
                 }
             }
             .onAppear {
@@ -172,22 +188,32 @@ public struct EmergencyRecoveryView: View {
                     refreshLockoutState()
                 }
             }
-            .alert("Устройство разблокировано", isPresented: $isSuccess) {
-                Button("ОК") { dismiss() }
+            .alert(localizationManager.tr("Устройство разблокировано", "Device Unlocked"), isPresented: $isSuccess) {
+                Button(localizationManager.tr("ОК", "OK")) { dismiss() }
             } message: {
-                Text("Все блокировки и расписания FamilyGuard успешно сняты.")
+                Text(localizationManager.tr(
+                    "Все блокировки и расписания FamilyGuard успешно сняты.",
+                    "All FamilyGuard restrictions and schedules have been cleared."
+                ))
             }
         }
     }
     
+    @MainActor
     private var subtitleText: String {
         if !isConfigured {
-            return "Экстренный доступ не активирован."
+            return localizationManager.tr("Экстренный доступ не активирован.", "Emergency access is not enabled.")
         }
         if isLockedOut {
-            return "Слишком много неверных попыток ввода. Подождите окончания таймера."
+            return localizationManager.tr(
+                "Слишком много неверных попыток ввода. Подождите окончания таймера.",
+                "Too many failed attempts. Please wait for the timer."
+            )
         }
-        return "Используется при потере телефона опекуна. Введите 6-значный Мастер-PIN или аварийный ключ для немедленного снятия ограничений."
+        return localizationManager.tr(
+            "Используется при потере телефона опекуна. Введите 6-значный Мастер-PIN или аварийный ключ для немедленного снятия ограничений.",
+            "Use if the guardian's phone is lost. Enter the 6-digit Master PIN or Recovery Key to immediately clear all restrictions."
+        )
     }
     
     private var canSubmit: Bool {
@@ -233,7 +259,10 @@ public struct EmergencyRecoveryView: View {
                 lockoutSecondsRemaining = result.lockoutSeconds
                 errorMessage = nil
             } else {
-                errorMessage = "Неверные данные (попытка \(result.failedAttempts) из \(maxAttempts))"
+                errorMessage = localizationManager.tr(
+                    "Неверные данные (попытка \(result.failedAttempts) из \(maxAttempts))",
+                    "Invalid credentials (attempt \(result.failedAttempts) of \(maxAttempts))"
+                )
             }
         }
     }

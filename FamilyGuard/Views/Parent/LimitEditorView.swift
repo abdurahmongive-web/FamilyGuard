@@ -31,6 +31,7 @@ struct LimitEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var deviceActivityService: DeviceActivityService
     @EnvironmentObject var familyControlsService: FamilyControlsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - Init
     
@@ -89,19 +90,21 @@ struct LimitEditorView: View {
             
             saveButtonSection
         }
-        .navigationTitle(existingLimit == nil ? "New Limit" : "Edit Limit")
+        .navigationTitle(existingLimit == nil
+                         ? localizationManager.tr("Новый лимит", "New Limit")
+                         : localizationManager.tr("Редактировать лимит", "Edit Limit"))
         .navigationBarTitleDisplayMode(.inline)
         .familyActivityPicker(
             isPresented: $pickerIsPresented,
             selection: $selection
         )
-        .alert("Cannot Save", isPresented: $showValidationAlert) {
-            Button("OK", role: .cancel) { }
+        .alert(localizationManager.tr("Не удалось сохранить", "Cannot Save"), isPresented: $showValidationAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
             Text(validationMessage)
         }
-        .alert("Monitoring Notice", isPresented: $showMonitoringErrorAlert) {
-            Button("OK", role: .cancel) { }
+        .alert(localizationManager.tr("Уведомление мониторинга", "Monitoring Notice"), isPresented: $showMonitoringErrorAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
             Text(monitoringErrorMessage)
         }
@@ -109,29 +112,34 @@ struct LimitEditorView: View {
     
     // MARK: - Form Sections
     
+    @MainActor
     private var nameSection: some View {
         Section {
-            TextField("e.g. Social Media, Games", text: $name)
+            TextField(localizationManager.tr("Например: Соцсети, Игры", "e.g. Social Media, Games"), text: $name)
                 .autocorrectionDisabled()
         } header: {
-            Text("Limit Name")
+            Text(localizationManager.tr("Название лимита", "Limit Name"))
         } footer: {
-            Text("Give this limit a descriptive name so you can identify it later.")
+            Text(localizationManager.tr(
+                "Укажите понятное название, чтобы легко отличать лимит.",
+                "Give this limit a descriptive name so you can identify it later."
+            ))
         }
     }
     
+    @MainActor
     private var durationSection: some View {
         Section {
             HStack {
-                Picker("Hours", selection: $hours) {
+                Picker(localizationManager.tr("Часы", "Hours"), selection: $hours) {
                     ForEach(0..<13, id: \.self) { h in
-                        Text("\(h) hr").tag(h)
+                        Text(localizationManager.tr("\(h) ч", "\(h) hr")).tag(h)
                     }
                 }
                 
-                Picker("Minutes", selection: $minutes) {
+                Picker(localizationManager.tr("Минуты", "Minutes"), selection: $minutes) {
                     ForEach(minuteOptions, id: \.self) { m in
-                        Text("\(m) min").tag(m)
+                        Text(localizationManager.tr("\(m) мин", "\(m) min")).tag(m)
                     }
                 }
             }
@@ -140,26 +148,30 @@ struct LimitEditorView: View {
                 HStack {
                     Image(systemName: "clock.fill")
                         .foregroundStyle(.blue)
-                    Text("Total: \(formattedTotalTime)")
+                    Text(localizationManager.tr("Итого: \(formattedTotalTime)", "Total: \(formattedTotalTime)"))
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
                 .font(.subheadline)
             }
         } header: {
-            Text("Daily Time Limit")
+            Text(localizationManager.tr("Дневной лимит времени", "Daily Time Limit"))
         } footer: {
-            Text("How long the child can use the selected apps each day before they are blocked.")
+            Text(localizationManager.tr(
+                "Сколько времени ребёнок может пользоваться выбранными приложениями в день до блокировки.",
+                "How long the child can use the selected apps each day before they are blocked."
+            ))
         }
     }
     
+    @MainActor
     private var appsSelectionSection: some View {
         Section {
             Button {
                 pickerIsPresented = true
             } label: {
                 HStack {
-                    Label("Select Apps & Categories", systemImage: "apps.iphone")
+                    Label(localizationManager.tr("Выбрать приложения и категории", "Select Apps & Categories"), systemImage: "apps.iphone")
                     Spacer()
                     if totalSelectedCount > 0 {
                         Text("\(totalSelectedCount)")
@@ -177,12 +189,16 @@ struct LimitEditorView: View {
                 }
             }
         } header: {
-            Text("Apps & Categories")
+            Text(localizationManager.tr("Приложения и категории", "Apps & Categories"))
         } footer: {
-            Text("Choose which apps, categories, and websites this time limit applies to.")
+            Text(localizationManager.tr(
+                "Выберите, к каким приложениям, категориям и сайтам применяется этот лимит.",
+                "Choose which apps, categories, and websites this time limit applies to."
+            ))
         }
     }
     
+    @MainActor
     private var selectedItemsSection: some View {
         Section {
             if !selection.applicationTokens.isEmpty {
@@ -201,10 +217,11 @@ struct LimitEditorView: View {
                 }
             }
         } header: {
-            Text("Selected Items (\(totalSelectedCount))")
+            Text(localizationManager.tr("Выбрано (\(totalSelectedCount))", "Selected Items (\(totalSelectedCount))"))
         }
     }
     
+    @MainActor
     private var saveButtonSection: some View {
         Section {
             Button {
@@ -212,7 +229,10 @@ struct LimitEditorView: View {
             } label: {
                 HStack {
                     Spacer()
-                    Label(existingLimit == nil ? "Save Limit" : "Update Limit", systemImage: "checkmark.circle.fill")
+                    Label(existingLimit == nil
+                          ? localizationManager.tr("Сохранить лимит", "Save Limit")
+                          : localizationManager.tr("Обновить лимит", "Update Limit"),
+                          systemImage: "checkmark.circle.fill")
                         .fontWeight(.semibold)
                     Spacer()
                 }
@@ -223,22 +243,23 @@ struct LimitEditorView: View {
     
     // MARK: - Methods
     
+    @MainActor
     private func saveLimit() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            validationMessage = "Please enter a name for this limit."
+            validationMessage = localizationManager.tr("Укажите название для этого лимита.", "Please enter a name for this limit.")
             showValidationAlert = true
             return
         }
         
         guard totalMinutes > 0 else {
-            validationMessage = "Please set a time limit greater than 0 minutes."
+            validationMessage = localizationManager.tr("Установите лимит времени больше 0 минут.", "Please set a time limit greater than 0 minutes.")
             showValidationAlert = true
             return
         }
         
         guard hasSelection else {
-            validationMessage = "Please select at least one app, category, or website."
+            validationMessage = localizationManager.tr("Выберите хотя бы одно приложение, категорию или сайт.", "Please select at least one app, category, or website.")
             showValidationAlert = true
             return
         }
@@ -252,6 +273,15 @@ struct LimitEditorView: View {
             createdAt: existingLimit?.createdAt ?? Date()
         )
         
+        let previousLimits = AppGroupStorage.shared.loadLimits()
+        var updatedLimits = previousLimits
+        if let index = updatedLimits.firstIndex(where: { $0.id == savedLimit.id }) {
+            updatedLimits[index] = savedLimit
+        } else {
+            updatedLimits.append(savedLimit)
+        }
+        AppGroupStorage.shared.saveLimits(updatedLimits)
+        
         if let existing = existingLimit, existing.isEnabled {
             deviceActivityService.stopDailyLimitMonitoring(for: existing)
         }
@@ -259,6 +289,7 @@ struct LimitEditorView: View {
         if savedLimit.isEnabled {
             let started = deviceActivityService.startDailyLimitMonitoring(for: savedLimit)
             if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+                AppGroupStorage.shared.saveLimits(previousLimits)
                 if let existing = existingLimit, existing.isEnabled {
                     _ = deviceActivityService.startDailyLimitMonitoring(for: existing)
                 }
@@ -268,18 +299,23 @@ struct LimitEditorView: View {
             }
         }
         
+        if let existing = existingLimit, savedLimit.minutesPerDay > existing.minutesPerDay {
+            ManagedSettingsService.shared.clearReachedStatus(for: savedLimit.id)
+        }
+        
         onSave(savedLimit)
         ManagedSettingsService.shared.syncDailyLimitStoreAfterRuleChange()
         dismiss()
     }
     
+    @MainActor
     private var formattedTotalTime: String {
         if hours > 0 && minutes > 0 {
-            return "\(hours)h \(minutes)m"
+            return localizationManager.tr("\(hours) ч \(minutes) мин", "\(hours)h \(minutes)m")
         } else if hours > 0 {
-            return "\(hours)h"
+            return localizationManager.tr("\(hours) ч", "\(hours)h")
         } else {
-            return "\(minutes)m"
+            return localizationManager.tr("\(minutes) мин", "\(minutes)m")
         }
     }
 }

@@ -52,6 +52,9 @@ extension DeviceActivityName {
     static func custom(_ id: String) -> Self {
         Self("com.familyguard.custom.\(id)")
     }
+
+    /// Фоновый одноразовый таймер истечения бонусного времени
+    static let bonusExpiration = Self("com.familyguard.bonusExpiration")
 }
 
 // MARK: - Device Activity Event Names
@@ -141,7 +144,6 @@ enum StorageKeys {
 
     /// Время окончания бонусного времени
     static let bonusTimeExpiration = "familyguard.bonusTimeExpiration"
-    static let bonusShouldReapplyDailyLimit = "familyguard.bonusShouldReapplyDailyLimit"
 
     /// Идентификаторы активных расписаний и сработавших лимитов
     static let activeScheduleIDs = "familyguard.activeScheduleIDs"
@@ -151,5 +153,7 @@ enum StorageKeys {
     /// Дополнительные настройки опекуна, задания и серия привычек
     static let parentalSettings = "familyguard.parentalSettings"
     static let choresList = "familyguard.choresList"
+    static let choresSeeded = "familyguard.choresSeeded"
     static let habitStreak = "familyguard.habitStreak"
+    static let selectedLanguage = "familyguard.selectedLanguage"
 }

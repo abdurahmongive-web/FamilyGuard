@@ -56,6 +56,7 @@ struct ParentAuthorizationView: View {
 
     /// Глобальное состояние приложения — для навигации после успешной авторизации.
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var localizationManager = LocalizationManager.shared
 
     // MARK: - Внутреннее состояние
 
@@ -91,13 +92,16 @@ struct ParentAuthorizationView: View {
 
                 // ── Заголовок ──
 
-                Text("Authorization Required")
+                Text(localizationManager.tr("Требуется авторизация", "Authorization Required"))
                     .font(.title.bold())
                     .multilineTextAlignment(.center)
 
                 // ── Описание ──
 
-                Text("FamilyGuard uses Apple's Screen Time technologies to help you manage your child's device. We need your permission to access Screen Time features.")
+                Text(localizationManager.tr(
+                    "FamilyGuard использует технологии Apple Screen Time для управления устройством ребёнка. Нам нужно ваше разрешение на доступ к Screen Time.",
+                    "FamilyGuard uses Apple's Screen Time technologies to help you manage your child's device. We need your permission to access Screen Time features."
+                ))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -151,26 +155,16 @@ struct ParentAuthorizationView: View {
     // Это делает `body` коротким и читаемым, а каждый «кусок» UI — переиспользуемым.
 
     /// Кнопка «Authorize» — отображается в начальном состоянии (idle).
+    @MainActor
     private var authorizeButton: some View {
         Button {
-            // Запускаем процесс авторизации.
-            // Мы оборачиваем асинхронный вызов в `Task { ... }`.
-            //
-            // `Task` — это конструкция Swift Concurrency (системы конкурентности Swift).
-            // Она создаёт новую «задачу» — единицу асинхронной работы.
-            // Внутри `Task` мы можем использовать `await` для вызова асинхронных функций.
-            //
-            // Зачем это нужно: `requestIndividualAuthorization()` — это `async`-функция,
-            // которая обращается к системным API и ждёт ответа от пользователя
-            // (системный диалог). Мы не можем вызвать `async`-функцию напрямую
-            // из синхронного контекста (замыкание `Button`), поэтому создаём `Task`.
             Task {
                 await performAuthorization()
             }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.shield.fill")
-                Text("Authorize")
+                Text(localizationManager.tr("Разрешить доступ", "Authorize"))
                     .fontWeight(.semibold)
             }
             .frame(maxWidth: .infinity)
@@ -183,18 +177,14 @@ struct ParentAuthorizationView: View {
     }
 
     /// Индикатор загрузки — отображается во время авторизации.
+    @MainActor
     private var loadingView: some View {
         VStack(spacing: 16) {
-            // `ProgressView()` — встроенный индикатор загрузки SwiftUI.
-            // По умолчанию это крутящийся «спиннер» (circular progress indicator).
             ProgressView()
-                // `.scaleEffect(1.5)` — масштабирует спиннер в 1.5 раза,
-                // чтобы он был более заметным.
                 .scaleEffect(1.5)
-                // `.tint(.blue)` — задаёт цвет индикатора.
                 .tint(.blue)
 
-            Text("Requesting authorization...")
+            Text(localizationManager.tr("Запрос разрешения...", "Requesting authorization..."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -202,15 +192,14 @@ struct ParentAuthorizationView: View {
     }
 
     /// Экран успешной авторизации — зелёная галочка.
+    @MainActor
     private var successView: some View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 50))
                 .foregroundStyle(.green)
-                // `// .symbolEffect(.bounce)` — анимация «подпрыгивания» иконки.
-                // .symbolEffect(.bounce)
 
-            Text("Authorization successful!")
+            Text(localizationManager.tr("Доступ разрешён!", "Authorization successful!"))
                 .font(.headline)
                 .foregroundStyle(.green)
         }
@@ -218,37 +207,34 @@ struct ParentAuthorizationView: View {
     }
 
     /// Экран отказа — пользователь не дал разрешение.
+    @MainActor
     private var deniedView: some View {
         VStack(spacing: 16) {
-            // Иконка «перечёркнутый круг» — визуально показывает отказ.
             Image(systemName: "xmark.circle.fill")
                 .font(.system(size: 50))
                 .foregroundStyle(.orange)
 
-            Text("Authorization Denied")
+            Text(localizationManager.tr("Доступ отклонён", "Authorization Denied"))
                 .font(.headline)
                 .foregroundStyle(.orange)
 
-            // Подробное объяснение, как исправить ситуацию.
-            Text("Screen Time access was denied. Please go to Settings → Screen Time → FamilyGuard and enable access to continue.")
+            Text(localizationManager.tr(
+                "Доступ к Screen Time был отклонён. Перейдите в Настройки → Экранное время → FamilyGuard и включите доступ.",
+                "Screen Time access was denied. Please go to Settings → Screen Time → FamilyGuard and enable access to continue."
+            ))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
 
-            // Кнопка «Открыть Настройки».
             Button {
-                // Открываем системные настройки приложения.
-                // `UIApplication.shared.open(...)` — метод UIKit, который открывает URL.
-                // `URL(string: UIApplication.openSettingsURLString)` — специальный URL,
-                // который ведёт в настройки текущего приложения в системных настройках iOS.
                 if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(settingsURL)
                 }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "gear")
-                    Text("Open Settings")
+                    Text(localizationManager.tr("Открыть Настройки", "Open Settings"))
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
@@ -259,13 +245,12 @@ struct ParentAuthorizationView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal, 32)
 
-            // Кнопка «Попробовать снова» — возвращает в начальное состояние.
             Button {
                 withAnimation {
                     authState = .idle
                 }
             } label: {
-                Text("Try Again")
+                Text(localizationManager.tr("Попробовать снова", "Try Again"))
                     .fontWeight(.medium)
             }
             .padding(.top, 4)
@@ -276,24 +261,23 @@ struct ParentAuthorizationView: View {
     /// Экран ошибки — непредвиденная ошибка авторизации.
     ///
     /// - Parameter message: Текст ошибки для отображения.
+    @MainActor
     private func errorView(message: String) -> some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 50))
                 .foregroundStyle(.red)
 
-            Text("Authorization Failed")
+            Text(localizationManager.tr("Ошибка авторизации", "Authorization Failed"))
                 .font(.headline)
                 .foregroundStyle(.red)
 
-            // Отображаем текст ошибки, полученный от `familyControlsService`.
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
 
-            // Кнопка «Попробовать снова».
             Button {
                 Task {
                     await performAuthorization()
@@ -301,7 +285,7 @@ struct ParentAuthorizationView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.clockwise")
-                    Text("Try Again")
+                    Text(localizationManager.tr("Попробовать снова", "Try Again"))
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
@@ -333,11 +317,11 @@ struct ParentAuthorizationView: View {
             authState = .loading
         }
 
-        // Запрос авторизации Screen Time и локальных уведомлений
-        await familyControlsService.requestIndividualAuthorization()
-        _ = await NotificationService.shared.requestPermission()
-
         if AppGroupStorage.shared.isAppGroupAvailable {
+            // Запрос авторизации Screen Time и локальных уведомлений
+            await familyControlsService.requestIndividualAuthorization()
+            _ = await NotificationService.shared.requestPermission()
+
             // В полноценной сборке с entitlements проверяем реальный статус авторизации
             if let errorMessage = familyControlsService.errorMessage {
                 withAnimation {
@@ -355,11 +339,16 @@ struct ParentAuthorizationView: View {
                 appState.proceedToParentDashboard()
             } else {
                 withAnimation {
-                    authState = .error("An unexpected error occurred. Please try again.")
+                    authState = .error(localizationManager.tr(
+                        "Произошла непредвиденная ошибка. Попробуйте ещё раз.",
+                        "An unexpected error occurred. Please try again."
+                    ))
                 }
             }
         } else {
-            // В nerfed-режиме (без restricted entitlements) переходим в панель опекуна
+            // В nerfed-режиме (без restricted entitlements) не оставляем ошибку авторизации и переходим в панель опекуна
+            familyControlsService.clearError()
+            _ = await NotificationService.shared.requestPermission()
             withAnimation {
                 authState = .success
             }

@@ -10,6 +10,7 @@ import SwiftUI
 public struct GrantExtraTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     public init() {}
     
@@ -31,11 +32,14 @@ public struct GrantExtraTimeSheet: View {
                     }
                     .padding(.top, 16)
                     
-                    Text("Добавить время")
+                    Text(localizationManager.tr("Добавить время", "Add Extra Time"))
                         .font(.title2)
                         .fontWeight(.bold)
                     
-                    Text("Выберите, на сколько продлить доступ ребёнку сверх установленного лимита.")
+                    Text(localizationManager.tr(
+                        "Выберите, на сколько продлить доступ ребёнку сверх установленного лимита.",
+                        "Choose how much extra time to grant beyond the daily limit."
+                    ))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -45,8 +49,39 @@ public struct GrantExtraTimeSheet: View {
                 // Список вариантов
                 ScrollView {
                     VStack(spacing: 12) {
+                        if managedSettingsService.isBlockNowActive {
+                            Button(action: {
+                                managedSettingsService.unblock()
+                                dismiss()
+                            }) {
+                                HStack(spacing: 16) {
+                                    Image(systemName: "lock.open.fill")
+                                        .font(.title3)
+                                        .foregroundColor(.red)
+                                        .frame(width: 32)
+                                    
+                                    Text(localizationManager.tr("Снять мгновенную блокировку", "Remove Instant Block"))
+                                        .font(.headline)
+                                        .foregroundColor(.red)
+                                    
+                                    Spacer()
+                                    
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                .padding(16)
+                                .background(Color.red.opacity(0.1))
+                                .cornerRadius(16)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+
                         ForEach(ExtraTimeOption.allCases) { option in
                             Button(action: {
+                                if managedSettingsService.isBlockNowActive {
+                                    managedSettingsService.unblock()
+                                }
                                 if option == .unlimitedToday {
                                     managedSettingsService.removeDailyLimitForToday()
                                 } else {
@@ -60,7 +95,7 @@ public struct GrantExtraTimeSheet: View {
                                         .foregroundColor(option == .unlimitedToday ? .green : .orange)
                                         .frame(width: 32)
                                     
-                                    Text(option.title)
+                                    Text(option.title(for: localizationManager.currentLanguage))
                                         .font(.headline)
                                         .foregroundColor(.primary)
                                     
@@ -84,11 +119,11 @@ public struct GrantExtraTimeSheet: View {
                 Spacer()
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Продление времени")
+            .navigationTitle(localizationManager.tr("Продление времени", "Grant Time"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
                 }
             }
         }

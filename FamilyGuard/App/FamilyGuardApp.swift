@@ -18,6 +18,7 @@ struct FamilyGuardApp: App {
     @StateObject private var managedSettingsService = ManagedSettingsService.shared
     @StateObject private var deviceActivityService = DeviceActivityService.shared
     @StateObject private var parentalSettingsService = ParentalSettingsService.shared
+    @StateObject private var localizationManager = LocalizationManager.shared
     
     var body: some Scene {
         WindowGroup {
@@ -27,6 +28,8 @@ struct FamilyGuardApp: App {
                 .environmentObject(managedSettingsService)
                 .environmentObject(deviceActivityService)
                 .environmentObject(parentalSettingsService)
+                .environmentObject(localizationManager)
+                .environment(\.locale, Locale(identifier: localizationManager.currentLanguage.rawValue))
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
                         managedSettingsService.refreshFromStorage()

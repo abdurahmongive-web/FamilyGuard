@@ -9,6 +9,7 @@ import SwiftUI
 
 public struct ChildQuestsView: View {
     @ObservedObject private var rewardService = ChoreRewardService.shared
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     public init() {}
     
@@ -25,11 +26,14 @@ public struct ChildQuestsView: View {
                         .foregroundColor(.yellow)
                         .padding(.top, 16)
                     
-                    Text("Заработай время!")
+                    Text(localizationManager.tr("Заработай время!", "Earn Extra Time!"))
                         .font(.title2)
                         .fontWeight(.bold)
                     
-                    Text("Выполняй задания от опекуна и получай дополнительное время на игры.")
+                    Text(localizationManager.tr(
+                        "Выполняй задания от опекуна и получай дополнительное время на игры.",
+                        "Complete quests from your guardian to earn extra screen time."
+                    ))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -39,7 +43,7 @@ public struct ChildQuestsView: View {
                 // Список заданий для выполнения
                 VStack(spacing: 14) {
                     ForEach(rewardService.chores) { chore in
-                        ChildChoreCard(chore: chore, onMarkDone: {
+                        ChildChoreCard(chore: chore, localizationManager: localizationManager, onMarkDone: {
                             rewardService.markCompletedByChild(choreId: chore.id)
                         })
                     }
@@ -48,12 +52,13 @@ public struct ChildQuestsView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("Мои квесты")
+        .navigationTitle(localizationManager.tr("Мои квесты", "My Quests"))
     }
 }
 
 private struct ChildChoreCard: View {
     let chore: ChoreTask
+    @ObservedObject var localizationManager: LocalizationManager
     let onMarkDone: () -> Void
     
     var body: some View {
@@ -69,7 +74,10 @@ private struct ChildChoreCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(chore.title)
                     .font(.headline)
-                Text("+\(chore.rewardMinutes) минут в награду")
+                Text(localizationManager.tr(
+                    "+\(chore.rewardMinutes) минут в награду",
+                    "+\(chore.rewardMinutes) minutes reward"
+                ))
                     .font(.caption)
                     .fontWeight(.semibold)
                     .foregroundColor(.green)
@@ -79,7 +87,7 @@ private struct ChildChoreCard: View {
             
             if chore.status == .pending {
                 Button(action: onMarkDone) {
-                    Text("Я выполнил!")
+                    Text(localizationManager.tr("Я выполнил!", "I Did It!"))
                         .font(.caption)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
@@ -89,7 +97,7 @@ private struct ChildChoreCard: View {
                         .cornerRadius(10)
                 }
             } else if chore.status == .waitingApproval {
-                Text("На проверке ⏳")
+                Text(localizationManager.tr("На проверке ⏳", "Pending Review ⏳"))
                     .font(.caption)
                     .foregroundColor(.orange)
             } else if chore.status == .approved {
@@ -97,7 +105,7 @@ private struct ChildChoreCard: View {
                     .foregroundColor(.green)
                     .font(.title3)
             } else if chore.status == .rejected {
-                Text("Отклонено")
+                Text(localizationManager.tr("Отклонено", "Rejected"))
                     .font(.caption)
                     .foregroundColor(.red)
             }

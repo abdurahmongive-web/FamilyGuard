@@ -24,11 +24,12 @@ public enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor
 public final class LocalizationManager: ObservableObject {
     
     public static let shared = LocalizationManager()
     
-    private let languageKey = "familyguard.selectedLanguage"
+    private let languageKey = StorageKeys.selectedLanguage
     
     @Published public var currentLanguage: AppLanguage = .russian
     
@@ -46,6 +47,10 @@ public final class LocalizationManager: ObservableObject {
     public func setLanguage(_ lang: AppLanguage) {
         self.currentLanguage = lang
         UserDefaults.standard.set(lang.rawValue, forKey: languageKey)
+    }
+
+    public func tr(_ ru: String, _ en: String) -> String {
+        currentLanguage == .russian ? ru : en
     }
     
     /// Возвращает локализованный текст по ключу
@@ -89,6 +94,7 @@ public final class LocalizationManager: ObservableObject {
 }
 
 public extension String {
+    @MainActor
     var localized: String {
         LocalizationManager.shared.string(for: self)
     }

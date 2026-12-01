@@ -138,14 +138,6 @@ final class AppGroupStorage {
         sharedDefaults.object(forKey: StorageKeys.bonusTimeExpiration) as? Date
     }
     
-    func setBonusShouldReapplyDailyLimit(_ shouldReapply: Bool) {
-        sharedDefaults.set(shouldReapply, forKey: StorageKeys.bonusShouldReapplyDailyLimit)
-    }
-    
-    func shouldReapplyDailyLimitAfterBonus() -> Bool {
-        sharedDefaults.bool(forKey: StorageKeys.bonusShouldReapplyDailyLimit)
-    }
-    
     func setDailyLimitSuspendedToday(_ suspended: Bool) {
         sharedDefaults.set(suspended, forKey: StorageKeys.isDailyLimitSuspendedToday)
         if suspended {
@@ -159,8 +151,8 @@ final class AppGroupStorage {
         guard sharedDefaults.bool(forKey: StorageKeys.isDailyLimitSuspendedToday) else {
             return false
         }
-        if let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitSuspendedDate) as? Date,
-           !Calendar.current.isDateInToday(date) {
+        guard let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitSuspendedDate) as? Date,
+              Calendar.current.isDateInToday(date) else {
             setDailyLimitSuspendedToday(false)
             return false
         }
@@ -180,8 +172,8 @@ final class AppGroupStorage {
         guard sharedDefaults.bool(forKey: StorageKeys.isDailyLimitReachedToday) else {
             return false
         }
-        if let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitReachedDate) as? Date,
-           !Calendar.current.isDateInToday(date) {
+        guard let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitReachedDate) as? Date,
+              Calendar.current.isDateInToday(date) else {
             setDailyLimitReachedToday(false)
             return false
         }
@@ -200,12 +192,13 @@ final class AppGroupStorage {
     }
     
     func loadReachedLimitIDs() -> Set<String> {
-        if let date = sharedDefaults.object(forKey: StorageKeys.reachedLimitIDsDate) as? Date,
-           !Calendar.current.isDateInToday(date) {
+        let array = sharedDefaults.stringArray(forKey: StorageKeys.reachedLimitIDs) ?? []
+        guard !array.isEmpty else { return [] }
+        guard let date = sharedDefaults.object(forKey: StorageKeys.reachedLimitIDsDate) as? Date,
+              Calendar.current.isDateInToday(date) else {
             saveReachedLimitIDs([])
             return []
         }
-        let array = sharedDefaults.stringArray(forKey: StorageKeys.reachedLimitIDs) ?? []
         return Set(array)
     }
     
@@ -226,6 +219,14 @@ final class AppGroupStorage {
     
     func loadChoresData() -> Data? {
         sharedDefaults.data(forKey: StorageKeys.choresList)
+    }
+
+    func setChoresSeeded(_ seeded: Bool) {
+        sharedDefaults.set(seeded, forKey: StorageKeys.choresSeeded)
+    }
+
+    func hasChoresSeeded() -> Bool {
+        sharedDefaults.bool(forKey: StorageKeys.choresSeeded)
     }
     
     func saveHabitStreakData(_ data: Data) {

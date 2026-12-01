@@ -140,6 +140,11 @@ final class DeviceActivityService: ObservableObject {
             errorMessage = "Schedule '\(schedule.name)' must be at least 15 minutes long and have different start and end times."
             return false
         }
+
+        guard !schedule.isExpiredOneTime() else {
+            errorMessage = "One-time schedule '\(schedule.name)' has already ended."
+            return false
+        }
         
         let existingActivities = center.activities
         if !existingActivities.contains(schedule.activityName) && existingActivities.count >= maxSimultaneousActivities {
@@ -147,9 +152,10 @@ final class DeviceActivityService: ObservableObject {
             return false
         }
         
+        let components = schedule.scheduledDateComponents()
         let deviceSchedule = DeviceActivitySchedule(
-            intervalStart: schedule.startDateComponents,
-            intervalEnd: schedule.endDateComponents,
+            intervalStart: components.start,
+            intervalEnd: components.end,
             repeats: schedule.repeats,
             warningTime: schedule.warningDateComponents
         )

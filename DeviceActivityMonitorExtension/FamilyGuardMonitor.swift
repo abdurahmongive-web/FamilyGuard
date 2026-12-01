@@ -46,6 +46,7 @@ private struct MonitorScheduleRecord: Codable {
     var repeats: Bool
     var warningMinutesBefore: Int
     let createdAt: Date
+    var oneTimeEndDate: Date?
     
     var isBedtime: Bool {
         let lower = name.lowercased()
@@ -53,6 +54,76 @@ private struct MonitorScheduleRecord: Codable {
             return true
         }
         return startHour >= 20 && endHour <= 10 && startHour > endHour
+    }
+
+    var effectiveOneTimeEndDate: Date? {
+        guard !repeats else { return nil }
+        if let oneTimeEndDate {
+            return oneTimeEndDate
+        }
+        guard isEnabled else { return nil }
+        return Self.computeOneTimeWindow(
+            startHour: startHour,
+            startMinute: startMinute,
+            endHour: endHour,
+            endMinute: endMinute,
+            relativeTo: createdAt
+        )?.end
+    }
+
+    func isExpiredOneTime(at date: Date = Date()) -> Bool {
+        guard !repeats, let endDate = effectiveOneTimeEndDate else {
+            return false
+        }
+        return date >= endDate
+    }
+
+    private static func computeOneTimeWindow(
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        relativeTo referenceDate: Date,
+        calendar: Calendar = .current
+    ) -> (start: Date, end: Date)? {
+        let startTotal = startHour * 60 + startMinute
+        let endTotal = endHour * 60 + endMinute
+        let duration = (endTotal - startTotal + 1440) % 1440
+        guard (startHour != endHour || startMinute != endMinute), duration >= 15 else {
+            return nil
+        }
+
+        let currentTotal = calendar.component(.hour, from: referenceDate) * 60 + calendar.component(.minute, from: referenceDate)
+        let todayMidnight = calendar.startOfDay(for: referenceDate)
+
+        let startDayOffset: Int
+        let endDayOffset: Int
+
+        if startTotal < endTotal {
+            if currentTotal < endTotal {
+                startDayOffset = 0
+                endDayOffset = 0
+            } else {
+                startDayOffset = 1
+                endDayOffset = 1
+            }
+        } else {
+            if currentTotal < endTotal {
+                startDayOffset = -1
+                endDayOffset = 0
+            } else {
+                startDayOffset = 0
+                endDayOffset = 1
+            }
+        }
+
+        guard let startDay = calendar.date(byAdding: .day, value: startDayOffset, to: todayMidnight),
+              let endDay = calendar.date(byAdding: .day, value: endDayOffset, to: todayMidnight),
+              let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: startDay),
+              let end = calendar.date(bySettingHour: endHour, minute: endMinute, second: 0, of: endDay) else {
+            return nil
+        }
+        return (start, end)
     }
 }
 
@@ -90,8 +161,8 @@ private enum MonitorStorage {
         guard defaults?.bool(forKey: "familyguard.isDailyLimitSuspendedToday") == true else {
             return false
         }
-        if let date = defaults?.object(forKey: "familyguard.dailyLimitSuspendedDate") as? Date,
-           !Calendar.current.isDateInToday(date) {
+        guard let date = defaults?.object(forKey: "familyguard.dailyLimitSuspendedDate") as? Date,
+              Calendar.current.isDateInToday(date) else {
             setDailyLimitSuspendedToday(false)
             return false
         }
@@ -106,6 +177,18 @@ private enum MonitorStorage {
             defaults?.removeObject(forKey: "familyguard.dailyLimitSuspendedDate")
         }
     }
+
+    static func isDailyLimitReachedToday() -> Bool {
+        guard defaults?.bool(forKey: "familyguard.isDailyLimitReachedToday") == true else {
+            return false
+        }
+        guard let date = defaults?.object(forKey: "familyguard.dailyLimitReachedDate") as? Date,
+              Calendar.current.isDateInToday(date) else {
+            setDailyLimitReachedToday(false)
+            return false
+        }
+        return true
+    }
     
     static func setDailyLimitReachedToday(_ value: Bool) {
         defaults?.set(value, forKey: "familyguard.isDailyLimitReachedToday")
@@ -116,8 +199,12 @@ private enum MonitorStorage {
         }
     }
     
+    static func getBonusTimeExpiration() -> Date? {
+        defaults?.object(forKey: "familyguard.bonusTimeExpiration") as? Date
+    }
+
     static func isBonusTimeActive() -> Bool {
-        guard let expiration = defaults?.object(forKey: "familyguard.bonusTimeExpiration") as? Date else {
+        guard let expiration = getBonusTimeExpiration() else {
             return false
         }
         return expiration > Date()
@@ -125,7 +212,6 @@ private enum MonitorStorage {
     
     static func clearBonusExpiration() {
         defaults?.removeObject(forKey: "familyguard.bonusTimeExpiration")
-        defaults?.set(false, forKey: "familyguard.bonusShouldReapplyDailyLimit")
     }
     
     static func loadSelection() -> FamilyActivitySelection? {
@@ -142,6 +228,12 @@ private enum MonitorStorage {
         guard let data = defaults?.data(forKey: "familyguard.schedulesConfig") else { return [] }
         return (try? PropertyListDecoder().decode([MonitorScheduleRecord].self, from: data)) ?? []
     }
+
+    static func saveSchedules(_ schedules: [MonitorScheduleRecord]) {
+        if let data = try? PropertyListEncoder().encode(schedules) {
+            defaults?.set(data, forKey: "familyguard.schedulesConfig")
+        }
+    }
     
     static func loadActiveScheduleIDs() -> Set<String> {
         Set(defaults?.stringArray(forKey: "familyguard.activeScheduleIDs") ?? [])
@@ -152,12 +244,14 @@ private enum MonitorStorage {
     }
     
     static func loadReachedLimitIDs() -> Set<String> {
-        if let date = defaults?.object(forKey: "familyguard.reachedLimitIDsDate") as? Date,
-           !Calendar.current.isDateInToday(date) {
+        let array = defaults?.stringArray(forKey: "familyguard.reachedLimitIDs") ?? []
+        guard !array.isEmpty else { return [] }
+        guard let date = defaults?.object(forKey: "familyguard.reachedLimitIDsDate") as? Date,
+              Calendar.current.isDateInToday(date) else {
             saveReachedLimitIDs([])
             return []
         }
-        return Set(defaults?.stringArray(forKey: "familyguard.reachedLimitIDs") ?? [])
+        return Set(array)
     }
     
     static func saveReachedLimitIDs(_ ids: Set<String>) {
@@ -179,30 +273,50 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     
     private let limitPrefix = "com.familyguard.limit."
     private let customSchedulePrefix = "com.familyguard.custom."
+    private let bonusExpirationActivity = "com.familyguard.bonusExpiration"
     
     // MARK: - Interval Lifecycle
     
     public override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if activity.rawValue == bonusExpirationActivity {
+            return
+        }
+        recheckExpiredBonusIfNeeded()
         
-        if let limitID = limitID(from: activity) {
-            // Новый дневной интервал лимита (00:00) — сбрасываем вчерашние состояния лимита
-            var reached = MonitorStorage.loadReachedLimitIDs()
-            reached.remove(limitID)
-            MonitorStorage.saveReachedLimitIDs(reached)
-            
-            if reached.isEmpty {
-                MonitorStorage.setDailyLimitSuspendedToday(false)
-                MonitorStorage.setDailyLimitReachedToday(false)
-                MonitorStorage.clearBonusExpiration()
-            }
+        if let _ = limitID(from: activity) {
+            // Дневные флаги и reachedLimitIDs автоматически сбрасываются при смене календарного дня (!isDateInToday),
+            // а при добавлении/включении/редактировании лимита в течение дня текущее состояние сохраняется.
+            let reached = MonitorStorage.loadReachedLimitIDs()
+            _ = MonitorStorage.isDailyLimitSuspendedToday()
+            _ = MonitorStorage.isDailyLimitReachedToday()
             recomputeDailyLimitStore(reachedIDs: reached)
             return
         }
         
         let scheduleID = scheduleID(from: activity)
-        let schedules = MonitorStorage.loadSchedules()
+        var schedules = MonitorStorage.loadSchedules()
+        let now = Date()
+        var didDisableExpired = false
+        for index in schedules.indices where schedules[index].isEnabled && schedules[index].isExpiredOneTime(at: now) {
+            schedules[index].oneTimeEndDate = schedules[index].effectiveOneTimeEndDate ?? now
+            schedules[index].isEnabled = false
+            didDisableExpired = true
+        }
+        if didDisableExpired {
+            MonitorStorage.saveSchedules(schedules)
+        }
+
         let matchedSchedule = schedules.first { $0.id.uuidString == scheduleID }
+        if let matchedSchedule, (!matchedSchedule.isEnabled || matchedSchedule.isExpiredOneTime(at: now)) {
+            var activeIDs = MonitorStorage.loadActiveScheduleIDs()
+            if let id = scheduleID {
+                activeIDs.remove(id)
+                MonitorStorage.saveActiveScheduleIDs(activeIDs)
+            }
+            recomputeScheduleStore(activeIDs: activeIDs, schedules: schedules)
+            return
+        }
         
         let isBedtimeActivity = matchedSchedule?.isBedtime ?? (activity.rawValue == "com.familyguard.bedtime")
         if isBedtimeActivity && MonitorStorage.isBedtimeSuspendedTonight() {
@@ -222,22 +336,61 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     
     public override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if activity.rawValue == bonusExpirationActivity {
+            recheckExpiredBonusIfNeeded(forceFromBonusIntervalEnd: true)
+            return
+        }
+        recheckExpiredBonusIfNeeded()
         
         if let limitID = limitID(from: activity) {
-            var reached = MonitorStorage.loadReachedLimitIDs()
-            reached.remove(limitID)
-            MonitorStorage.saveReachedLimitIDs(reached)
-            recomputeDailyLimitStore(reachedIDs: reached)
-            
-            MonitorStorage.setDailyLimitSuspendedToday(false)
-            MonitorStorage.setDailyLimitReachedToday(false)
-            MonitorStorage.clearBonusExpiration()
-            print("☀️ [FamilyGuardMonitor] Дневной лимит \(limitID) сброшен на новый день")
+            let now = Date()
+            let calendar = Calendar.current
+            let hour = calendar.component(.hour, from: now)
+            let minute = calendar.component(.minute, from: now)
+            let isScheduledEndOfDay = (hour == 23 && minute >= 58)
+
+            if isScheduledEndOfDay {
+                var reached = MonitorStorage.loadReachedLimitIDs()
+                reached.remove(limitID)
+                MonitorStorage.saveReachedLimitIDs(reached)
+                recomputeDailyLimitStore(reachedIDs: reached)
+
+                if reached.isEmpty {
+                    MonitorStorage.setDailyLimitSuspendedToday(false)
+                    MonitorStorage.setDailyLimitReachedToday(false)
+                }
+                print("☀️ [FamilyGuardMonitor] Дневной лимит \(limitID) сброшен в конце дня")
+            } else {
+                let reached = MonitorStorage.loadReachedLimitIDs()
+                _ = MonitorStorage.isDailyLimitSuspendedToday()
+                _ = MonitorStorage.isDailyLimitReachedToday()
+                recomputeDailyLimitStore(reachedIDs: reached)
+                print("ℹ️ [FamilyGuardMonitor] Остановка/обновление дневного лимита \(limitID) в течение дня — дневные флаги и бонус сохранены")
+            }
             return
         }
         
         let key = scheduleID(from: activity) ?? activity.rawValue
-        let schedules = MonitorStorage.loadSchedules()
+        var schedules = MonitorStorage.loadSchedules()
+        let now = Date()
+        var didMutateSchedules = false
+
+        if let index = schedules.firstIndex(where: { $0.id.uuidString == key }),
+           !schedules[index].repeats {
+            let resolvedEnd = schedules[index].effectiveOneTimeEndDate
+            schedules[index].oneTimeEndDate = resolvedEnd.map { min($0, now) } ?? now
+            schedules[index].isEnabled = false
+            didMutateSchedules = true
+        }
+        for index in schedules.indices where schedules[index].isEnabled && schedules[index].isExpiredOneTime(at: now) {
+            schedules[index].oneTimeEndDate = schedules[index].effectiveOneTimeEndDate ?? now
+            schedules[index].isEnabled = false
+            didMutateSchedules = true
+        }
+        if didMutateSchedules {
+            MonitorStorage.saveSchedules(schedules)
+        }
+
         let matchedSchedule = schedules.first { $0.id.uuidString == key }
         
         var activeIDs = MonitorStorage.loadActiveScheduleIDs()
@@ -259,6 +412,7 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         activity: DeviceActivityName
     ) {
         super.eventDidReachThreshold(event, activity: activity)
+        recheckExpiredBonusIfNeeded()
         
         let limitUUID = limitID(from: activity)
         let limits = MonitorStorage.loadLimits()
@@ -282,11 +436,6 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
             return
         }
         
-        if MonitorStorage.isBonusTimeActive() {
-            print("ℹ️ [FamilyGuardMonitor] Дневной лимит достигнут, но активно бонусное время")
-            return
-        }
-        
         var reached = MonitorStorage.loadReachedLimitIDs()
         if let id = limitUUID {
             reached.insert(id)
@@ -295,6 +444,12 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         }
         MonitorStorage.saveReachedLimitIDs(reached)
         MonitorStorage.setDailyLimitReachedToday(true)
+        
+        if MonitorStorage.isBonusTimeActive() {
+            print("ℹ️ [FamilyGuardMonitor] Дневной лимит достигнут, но активно бонусное время — блокировка применится после истечения бонуса")
+            return
+        }
+        
         recomputeDailyLimitStore(reachedIDs: reached, limits: limits)
         
         let title = matchedLimit?.name ?? "Дневной лимит"
@@ -308,11 +463,16 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     
     public override func intervalWillStartWarning(for activity: DeviceActivityName) {
         super.intervalWillStartWarning(for: activity)
+        recheckExpiredBonusIfNeeded()
+        guard activity.rawValue != bonusExpirationActivity else { return }
         guard limitID(from: activity) == nil else { return }
         
         let key = scheduleID(from: activity) ?? activity.rawValue
         let schedules = MonitorStorage.loadSchedules()
         let matchedSchedule = schedules.first { $0.id.uuidString == key }
+        if let matchedSchedule, (!matchedSchedule.isEnabled || matchedSchedule.isExpiredOneTime()) {
+            return
+        }
         
         let isBedtimeActivity = matchedSchedule?.isBedtime ?? (activity.rawValue == "com.familyguard.bedtime")
         if isBedtimeActivity && MonitorStorage.isBedtimeSuspendedTonight() {
@@ -332,6 +492,7 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         activity: DeviceActivityName
     ) {
         super.eventWillReachThresholdWarning(event, activity: activity)
+        recheckExpiredBonusIfNeeded()
         guard event == .dailyLimitReached else { return }
         guard !MonitorStorage.isDailyLimitSuspendedToday() else { return }
         
@@ -366,25 +527,43 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         return String(activity.rawValue.dropFirst(customSchedulePrefix.count))
     }
     
+    private func recheckExpiredBonusIfNeeded(forceFromBonusIntervalEnd: Bool = false) {
+        guard let expiration = MonitorStorage.getBonusTimeExpiration() else {
+            return
+        }
+        
+        let isExpired = forceFromBonusIntervalEnd
+            ? (expiration.timeIntervalSinceNow <= 60)
+            : (expiration <= Date())
+        guard isExpired else { return }
+        
+        MonitorStorage.clearBonusExpiration()
+        
+        guard !MonitorStorage.isDailyLimitSuspendedToday() else {
+            dailyLimitStore.clearAllSettings()
+            return
+        }
+        
+        let reached = MonitorStorage.loadReachedLimitIDs()
+        if !reached.isEmpty {
+            recomputeDailyLimitStore(reachedIDs: reached)
+            print("⏰ [FamilyGuardMonitor] Бонусное время истекло — дневной лимит применён повторно")
+        }
+    }
+
     private func recomputeDailyLimitStore(
         reachedIDs: Set<String>,
         limits: [MonitorLimitRecord] = MonitorStorage.loadLimits()
     ) {
-        guard !reachedIDs.isEmpty else {
+        guard !reachedIDs.isEmpty,
+              !MonitorStorage.isDailyLimitSuspendedToday(),
+              !MonitorStorage.isBonusTimeActive() else {
             dailyLimitStore.clearAllSettings()
             return
         }
         
         let matchedLimits = limits.filter { $0.isEnabled && reachedIDs.contains($0.id.uuidString) }
-        let selections: [FamilyActivitySelection]
-        if !matchedLimits.isEmpty {
-            selections = matchedLimits.map { $0.selection }
-        } else if limits.isEmpty, let fallback = MonitorStorage.loadSelection() {
-            selections = [fallback]
-        } else {
-            selections = []
-        }
-        
+        let selections = matchedLimits.map { $0.selection }
         applyCombinedSelections(selections, to: dailyLimitStore)
     }
     
@@ -397,22 +576,16 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
             return
         }
         
+        let now = Date()
         let suspendBedtime = MonitorStorage.isBedtimeSuspendedTonight()
         let activeSchedules = schedules.filter { schedule in
             schedule.isEnabled &&
+            !schedule.isExpiredOneTime(at: now) &&
             activeIDs.contains(schedule.id.uuidString) &&
             !(schedule.isBedtime && suspendBedtime)
         }
         
-        let selections: [FamilyActivitySelection]
-        if !activeSchedules.isEmpty {
-            selections = activeSchedules.map { $0.selection }
-        } else if schedules.isEmpty, let fallback = MonitorStorage.loadSelection(), !suspendBedtime {
-            selections = [fallback]
-        } else {
-            selections = []
-        }
-        
+        let selections = activeSchedules.map { $0.selection }
         applyCombinedSelections(selections, to: scheduleStore)
     }
     

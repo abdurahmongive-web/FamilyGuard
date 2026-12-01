@@ -15,6 +15,7 @@ struct ScheduleEditorView: View {
     
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var deviceActivityService: DeviceActivityService
+    @ObservedObject private var localizationManager = LocalizationManager.shared
     
     // MARK: - State Properties
     
@@ -102,45 +103,51 @@ struct ScheduleEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Schedule Name", text: $name)
+                    TextField(localizationManager.tr("Название расписания", "Schedule Name"), text: $name)
                 } header: {
-                    Text("Name")
+                    Text(localizationManager.tr("Название", "Name"))
                 }
                 
                 Section {
                     DatePicker(
-                        "Start Time",
+                        localizationManager.tr("Начало", "Start Time"),
                         selection: $startTime,
                         displayedComponents: .hourAndMinute
                     )
                     
                     DatePicker(
-                        "End Time",
+                        localizationManager.tr("Окончание", "End Time"),
                         selection: $endTime,
                         displayedComponents: .hourAndMinute
                     )
                     
                     if !isIntervalValid {
-                        Text("Schedule duration must be at least 15 minutes (start and end cannot be equal).")
+                        Text(localizationManager.tr(
+                            "Длительность расписания должна быть не менее 15 минут (начало и конец не могут совпадать).",
+                            "Schedule duration must be at least 15 minutes (start and end cannot be equal)."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
                 } header: {
-                    Text("Time Range")
+                    Text(localizationManager.tr("Интервал времени", "Time Range"))
                 } footer: {
-                    Text("The schedule will block selected apps between the start and end times. Overnight schedules (e.g., 10 PM — 7 AM) are supported.")
+                    Text(localizationManager.tr(
+                        "Расписание блокирует выбранные приложения между временем начала и окончания. Поддерживаются ночные интервалы (например, 22:00 — 07:00).",
+                        "The schedule will block selected apps between the start and end times. Overnight schedules (e.g., 10 PM — 7 AM) are supported."
+                    ))
                 }
                 
                 Section {
                     Button {
                         isPickerPresented = true
                     } label: {
-                        Label("Select Apps & Categories", systemImage: "plus.app")
+                        Label(localizationManager.tr("Выбрать приложения и категории", "Select Apps & Categories"), systemImage: "plus.app")
                     }
                     
                     if !selection.applicationTokens.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Applications")
+                            Text(localizationManager.tr("Приложения", "Applications"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             
@@ -154,7 +161,7 @@ struct ScheduleEditorView: View {
                     
                     if !selection.categoryTokens.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Categories")
+                            Text(localizationManager.tr("Категории", "Categories"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             
@@ -168,7 +175,7 @@ struct ScheduleEditorView: View {
                     
                     if !selection.webDomainTokens.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Web Domains")
+                            Text(localizationManager.tr("Веб-домены", "Web Domains"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             
@@ -180,27 +187,36 @@ struct ScheduleEditorView: View {
                         .padding(.vertical, 4)
                     }
                 } header: {
-                    Text("Apps to Block")
+                    Text(localizationManager.tr("Блокируемые приложения", "Apps to Block"))
                 } footer: {
-                    Text("Choose which apps, categories, and websites will be blocked during this schedule.")
+                    Text(localizationManager.tr(
+                        "Выберите приложения, категории и сайты, которые будут заблокированы во время действия расписания.",
+                        "Choose which apps, categories, and websites will be blocked during this schedule."
+                    ))
                 }
                 
                 Section {
-                    Picker("Warn Before", selection: $warningMinutes) {
+                    Picker(localizationManager.tr("Предупредить за", "Warn Before"), selection: $warningMinutes) {
                         ForEach(availableWarningOptions, id: \.self) { minutes in
-                            Text("\(minutes) minutes").tag(minutes)
+                            Text(localizationManager.tr("\(minutes) мин.", "\(minutes) minutes")).tag(minutes)
                         }
                     }
                 } header: {
-                    Text("Warning")
+                    Text(localizationManager.tr("Предупреждение", "Warning"))
                 } footer: {
-                    Text("A notification will be sent this many minutes before the schedule starts.")
+                    Text(localizationManager.tr(
+                        "За столько минут до начала расписания придёт уведомление.",
+                        "A notification will be sent this many minutes before the schedule starts."
+                    ))
                 }
                 
                 Section {
-                    Toggle("Repeat Daily", isOn: $repeats)
+                    Toggle(localizationManager.tr("Повторять ежедневно", "Repeat Daily"), isOn: $repeats)
                 } footer: {
-                    Text("When enabled, this schedule will automatically repeat every day.")
+                    Text(localizationManager.tr(
+                        "Когда включено, расписание автоматически повторяется каждый день. Если выключено — сработает один раз и отключится автоматически.",
+                        "When enabled, this schedule will automatically repeat every day. When off, it runs once and disables automatically."
+                    ))
                 }
                 
                 Section {
@@ -209,7 +225,10 @@ struct ScheduleEditorView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Label(existingSchedule == nil ? "Save Schedule" : "Update Schedule", systemImage: "checkmark.circle.fill")
+                            Label(existingSchedule == nil
+                                  ? localizationManager.tr("Сохранить расписание", "Save Schedule")
+                                  : localizationManager.tr("Обновить расписание", "Update Schedule"),
+                                  systemImage: "checkmark.circle.fill")
                                 .font(.headline)
                             Spacer()
                         }
@@ -217,11 +236,13 @@ struct ScheduleEditorView: View {
                     .disabled(!canSave)
                 }
             }
-            .navigationTitle(existingSchedule == nil ? "New Schedule" : "Edit Schedule")
+            .navigationTitle(existingSchedule == nil
+                             ? localizationManager.tr("Новое расписание", "New Schedule")
+                             : localizationManager.tr("Редактировать расписание", "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(localizationManager.tr("Отмена", "Cancel")) {
                         dismiss()
                     }
                 }
@@ -231,7 +252,7 @@ struct ScheduleEditorView: View {
                 selection: $selection
             )
             .alert(alertTitle, isPresented: $showAlert) {
-                Button("OK") {
+                Button(localizationManager.tr("ОК", "OK")) {
                     if shouldDismissAfterAlert {
                         dismiss()
                     }
@@ -244,27 +265,28 @@ struct ScheduleEditorView: View {
     
     // MARK: - Save Logic
     
+    @MainActor
     private func saveSchedule() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            alertTitle = "Cannot Save"
-            alertMessage = "Please enter a schedule name."
+            alertTitle = localizationManager.tr("Не удалось сохранить", "Cannot Save")
+            alertMessage = localizationManager.tr("Введите название расписания.", "Please enter a schedule name.")
             shouldDismissAfterAlert = false
             showAlert = true
             return
         }
         
         guard isIntervalValid else {
-            alertTitle = "Invalid Time Range"
-            alertMessage = "Schedule duration must be at least 15 minutes."
+            alertTitle = localizationManager.tr("Неверный интервал", "Invalid Time Range")
+            alertMessage = localizationManager.tr("Длительность расписания должна быть не менее 15 минут.", "Schedule duration must be at least 15 minutes.")
             shouldDismissAfterAlert = false
             showAlert = true
             return
         }
         
         guard hasSelection else {
-            alertTitle = "Cannot Save"
-            alertMessage = "Please select at least one app, category, or website."
+            alertTitle = localizationManager.tr("Не удалось сохранить", "Cannot Save")
+            alertMessage = localizationManager.tr("Выберите хотя бы одно приложение, категорию или сайт.", "Please select at least one app, category, or website.")
             shouldDismissAfterAlert = false
             showAlert = true
             return
@@ -275,6 +297,29 @@ struct ScheduleEditorView: View {
         let endHour = Calendar.current.component(.hour, from: endTime)
         let endMinute = Calendar.current.component(.minute, from: endTime)
         
+        let resolvedIsEnabled = existingSchedule?.isEnabled ?? true
+        let resolvedOneTimeEndDate: Date?
+        if repeats {
+            resolvedOneTimeEndDate = nil
+        } else if resolvedIsEnabled {
+            resolvedOneTimeEndDate = BlockSchedule.computeOneTimeWindow(
+                startHour: startHour,
+                startMinute: startMinute,
+                endHour: endHour,
+                endMinute: endMinute,
+                relativeTo: Date()
+            )?.end
+        } else if let existing = existingSchedule,
+                  !existing.repeats,
+                  existing.startHour == startHour,
+                  existing.startMinute == startMinute,
+                  existing.endHour == endHour,
+                  existing.endMinute == endMinute {
+            resolvedOneTimeEndDate = existing.oneTimeEndDate
+        } else {
+            resolvedOneTimeEndDate = nil
+        }
+
         let schedule = BlockSchedule(
             id: existingSchedule?.id ?? UUID(),
             name: trimmedName,
@@ -283,11 +328,21 @@ struct ScheduleEditorView: View {
             endHour: endHour,
             endMinute: endMinute,
             selection: selection,
-            isEnabled: existingSchedule?.isEnabled ?? true,
+            isEnabled: resolvedIsEnabled,
             repeats: repeats,
             warningMinutesBefore: warningMinutes,
-            createdAt: existingSchedule?.createdAt ?? Date()
+            createdAt: existingSchedule?.createdAt ?? Date(),
+            oneTimeEndDate: resolvedOneTimeEndDate
         )
+        
+        let previousSchedules = AppGroupStorage.shared.loadSchedules()
+        var updatedSchedules = previousSchedules
+        if let index = updatedSchedules.firstIndex(where: { $0.id == schedule.id }) {
+            updatedSchedules[index] = schedule
+        } else {
+            updatedSchedules.append(schedule)
+        }
+        AppGroupStorage.shared.saveSchedules(updatedSchedules)
         
         if let existing = existingSchedule, existing.isEnabled {
             deviceActivityService.stopScheduleMonitoring(for: existing)
@@ -296,10 +351,11 @@ struct ScheduleEditorView: View {
         if schedule.isEnabled {
             let started = deviceActivityService.startScheduleMonitoring(for: schedule)
             if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+                AppGroupStorage.shared.saveSchedules(previousSchedules)
                 if let existing = existingSchedule, existing.isEnabled {
                     _ = deviceActivityService.startScheduleMonitoring(for: existing)
                 }
-                alertTitle = "Monitoring Notice"
+                alertTitle = localizationManager.tr("Уведомление мониторинга", "Monitoring Notice")
                 alertMessage = error
                 shouldDismissAfterAlert = false
                 showAlert = true
@@ -309,14 +365,6 @@ struct ScheduleEditorView: View {
         
         if let onSave = onSave {
             onSave(schedule)
-        } else {
-            var existingSchedules = AppGroupStorage.shared.loadSchedules()
-            if let index = existingSchedules.firstIndex(where: { $0.id == schedule.id }) {
-                existingSchedules[index] = schedule
-            } else {
-                existingSchedules.append(schedule)
-            }
-            AppGroupStorage.shared.saveSchedules(existingSchedules)
         }
         
         ManagedSettingsService.shared.syncScheduleStoreAfterRuleChange()
