@@ -15,6 +15,7 @@ import FamilyControls
 public struct ParentDashboardView: View {
     @EnvironmentObject private var familyControlsService: FamilyControlsService
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
+    @EnvironmentObject private var childProfileService: ChildProfileService
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var showAppPicker = false
@@ -27,6 +28,17 @@ public struct ParentDashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    
+                    // 0. Карточка активного профиля ребёнка
+                    NavigationLink(destination: ChildProfilesView()) {
+                        ActiveChildProfileCard(
+                            profile: childProfileService.activeProfile,
+                            profileCount: childProfileService.profiles.count,
+                            isPro: childProfileService.isProUnlocked,
+                            localizationManager: localizationManager
+                        )
+                    }
+                    .buttonStyle(PlainButtonStyle())
                     
                     // 1. Верхний интерактивный баннер блокировки
                     BlockControlCard(
@@ -166,9 +178,11 @@ public struct ParentDashboardView: View {
                         .cornerRadius(14)
                     }
                     
-                    BannerView()
-                        .frame(height: 50)
-                        .padding(.top, 10)
+                    if !childProfileService.isProUnlocked {
+                        BannerView()
+                            .frame(height: 50)
+                            .padding(.top, 10)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
@@ -387,5 +401,54 @@ private struct ActionRow: View {
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .cornerRadius(14)
+    }
+}
+
+private struct ActiveChildProfileCard: View {
+    let profile: ChildProfile?
+    let profileCount: Int
+    let isPro: Bool
+    @ObservedObject var localizationManager: LocalizationManager
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill((profile?.color.swiftUIColor ?? .blue).opacity(0.15))
+                    .frame(width: 46, height: 46)
+                Image(systemName: profile?.avatarSymbol ?? "face.smiling.fill")
+                    .font(.title3)
+                    .foregroundColor(profile?.color.swiftUIColor ?? .blue)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(profile?.name ?? localizationManager.tr("Ребёнок 1", "Child 1"))
+                        .font(.headline)
+                        .foregroundColor(.primary)
+
+                    if let age = profile?.age {
+                        Text("• \(age)")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Text(isPro
+                     ? localizationManager.tr("Профили детей: \(profileCount) (Pro)", "Child profiles: \(profileCount) (Pro)")
+                     : localizationManager.tr("Профили: \(profileCount) из \(ChildProfileService.freeChildLimit) • Нажмите для настройки", "Profiles: \(profileCount) of \(ChildProfileService.freeChildLimit) • Tap to manage"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .cornerRadius(16)
     }
 }

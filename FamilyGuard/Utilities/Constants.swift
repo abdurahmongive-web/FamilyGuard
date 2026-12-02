@@ -156,4 +156,9 @@ enum StorageKeys {
     static let choresSeeded = "familyguard.choresSeeded"
     static let habitStreak = "familyguard.habitStreak"
     static let selectedLanguage = "familyguard.selectedLanguage"
+
+    /// Профили детей и статус подписки Pro
+    static let childProfiles = "familyguard.childProfiles"
+    static let activeChildProfileID = "familyguard.activeChildProfileID"
+    static let isProActive = "familyguard.isProActive"
 }

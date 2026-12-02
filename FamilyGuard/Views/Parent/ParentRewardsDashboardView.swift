@@ -75,6 +75,10 @@ private struct ChoreRowView: View {
                     Text(chore.title)
                         .font(.headline)
                         .foregroundColor(.primary)
+
+                    Text(localizationManager.tr("Для: \(chore.assignedChildName)", "For: \(chore.assignedChildName)"))
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
                     
                     Text(localizationManager.tr(
                         "Награда: +\(chore.rewardMinutes) минут экранного времени",

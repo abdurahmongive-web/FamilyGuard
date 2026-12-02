@@ -8,6 +8,7 @@ import SwiftUI
 
 public struct ParentChoreCreatorSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var childProfileService: ChildProfileService
     @ObservedObject private var rewardService = ChoreRewardService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
@@ -15,6 +16,7 @@ public struct ParentChoreCreatorSheet: View {
     @State private var selectedMinutes: Int = 30
     @State private var customMinutesText: String = ""
     @State private var isCustomMinutes: Bool = false
+    @State private var selectedChildID: UUID?
     
     let minutePresets = [15, 30, 45, 60, 90]
     
@@ -44,6 +46,16 @@ public struct ParentChoreCreatorSheet: View {
                 Section(header: Text(localizationManager.tr("Условие задания", "Quest Description"))) {
                     TextField(localizationManager.tr("Например: Выучить стихотворение, помыть посуду...", "e.g. Read 20 pages, clean room..."), text: $taskTitle)
                         .font(.body)
+                }
+
+                if childProfileService.profiles.count > 1 {
+                    Section(header: Text(localizationManager.tr("Для кого задание", "Assign To"))) {
+                        Picker(localizationManager.tr("Профиль ребёнка", "Child Profile"), selection: $selectedChildID) {
+                            ForEach(childProfileService.profiles) { profile in
+                                Text(profile.name).tag(Optional(profile.id))
+                            }
+                        }
+                    }
                 }
                 
                 Section(
@@ -108,12 +120,24 @@ public struct ParentChoreCreatorSheet: View {
                         let finalMinutes = isCustomMinutes ? (parsedCustomMinutes ?? 30) : selectedMinutes
                         let trimmedTitle = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmedTitle.isEmpty {
-                            rewardService.createChore(title: trimmedTitle, rewardMinutes: finalMinutes)
+                            let targetProfile = childProfileService.profiles.first(where: { $0.id == selectedChildID })
+                                ?? childProfileService.activeProfile
+                            let childName = targetProfile?.name ?? localizationManager.tr("Ребёнок", "Child")
+                            rewardService.createChore(
+                                title: trimmedTitle,
+                                rewardMinutes: finalMinutes,
+                                childName: childName
+                            )
                             dismiss()
                         }
                     }
                     .fontWeight(.bold)
                     .disabled(!canCreate)
+                }
+            }
+            .onAppear {
+                if selectedChildID == nil {
+                    selectedChildID = childProfileService.activeProfile?.id
                 }
             }
         }

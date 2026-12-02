@@ -12,6 +12,7 @@ public struct ChildDashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
     @EnvironmentObject private var parentalSettingsService: ParentalSettingsService
+    @EnvironmentObject private var childProfileService: ChildProfileService
     @ObservedObject private var streakService = HabitStreakService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
@@ -26,6 +27,14 @@ public struct ChildDashboardView: View {
     private var canShowQuickPasscodeButton: Bool {
         parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
     }
+
+    @MainActor
+    private var greetingTitle: String {
+        if let name = childProfileService.activeProfile?.name, !name.isEmpty {
+            return localizationManager.tr("Привет, \(name)!", "Hi, \(name)!")
+        }
+        return localizationManager.tr("Отличного дня!", "Have a Great Day!")
+    }
     
     public var body: some View {
         NavigationStack {
@@ -34,14 +43,14 @@ public struct ChildDashboardView: View {
                     
                     // Верхний позитивный баннер
                     VStack(spacing: 12) {
-                        Image(systemName: "face.smiling.fill")
+                        Image(systemName: childProfileService.activeProfile?.avatarSymbol ?? "face.smiling.fill")
                             .resizable()
                             .scaledToFit()
                             .frame(width: 72, height: 72)
-                            .foregroundColor(.green)
+                            .foregroundColor(childProfileService.activeProfile?.color.swiftUIColor ?? .green)
                             .padding(.top, 16)
                         
-                        Text(localizationManager.tr("Отличного дня!", "Have a Great Day!"))
+                        Text(greetingTitle)
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                         
                         Text(localizationManager.tr(
@@ -370,6 +379,7 @@ public struct ChildDashboardView: View {
         limits = AppGroupStorage.shared.loadLimits()
         schedules = AppGroupStorage.shared.loadSchedules()
         parentalSettingsService.refreshFromStorage()
+        childProfileService.refreshFromStorage()
     }
     
     @MainActor

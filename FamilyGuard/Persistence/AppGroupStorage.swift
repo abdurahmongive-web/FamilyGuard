@@ -272,4 +272,38 @@ final class AppGroupStorage {
         }
         return decoded
     }
+
+    // MARK: - Child Profiles & Pro Status
+
+    func saveChildProfiles(_ profiles: [ChildProfile]) {
+        if let data = try? JSONEncoder().encode(profiles) {
+            sharedDefaults.set(data, forKey: StorageKeys.childProfiles)
+        }
+    }
+
+    func loadChildProfiles() -> [ChildProfile] {
+        guard let data = sharedDefaults.data(forKey: StorageKeys.childProfiles) else { return [] }
+        return (try? JSONDecoder().decode([ChildProfile].self, from: data)) ?? []
+    }
+
+    func saveActiveChildProfileID(_ id: UUID?) {
+        if let id {
+            sharedDefaults.set(id.uuidString, forKey: StorageKeys.activeChildProfileID)
+        } else {
+            sharedDefaults.removeObject(forKey: StorageKeys.activeChildProfileID)
+        }
+    }
+
+    func loadActiveChildProfileID() -> UUID? {
+        guard let raw = sharedDefaults.string(forKey: StorageKeys.activeChildProfileID) else { return nil }
+        return UUID(uuidString: raw)
+    }
+
+    func setProActive(_ isPro: Bool) {
+        sharedDefaults.set(isPro, forKey: StorageKeys.isProActive)
+    }
+
+    func isProActive() -> Bool {
+        sharedDefaults.bool(forKey: StorageKeys.isProActive)
+    }
 }
