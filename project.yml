@@ -27,6 +27,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: "nerfed FamilyGuard"
         INFOPLIST_KEY_NSFaceIDUsageDescription: "FamilyGuard uses Face ID to protect Guardian settings and prevent unauthorized access."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         CURRENT_PROJECT_VERSION: "1"
         MARKETING_VERSION: "1.0"
