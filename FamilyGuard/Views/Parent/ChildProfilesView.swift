@@ -10,11 +10,12 @@ import SwiftUI
 
 public struct ChildProfilesView: View {
     @EnvironmentObject private var childProfileService: ChildProfileService
+    @EnvironmentObject private var subscriptionService: SubscriptionService
     @ObservedObject private var localizationManager = LocalizationManager.shared
 
     @State private var showAddSheet = false
     @State private var editingProfile: ChildProfile?
-    @State private var showProLimitAlert = false
+    @State private var showPaywall = false
     @State private var showCannotDeleteLastAlert = false
 
     public init() {}
@@ -38,7 +39,7 @@ public struct ChildProfilesView: View {
                     if childProfileService.canAddAnotherChild {
                         showAddSheet = true
                     } else {
-                        showProLimitAlert = true
+                        showPaywall = true
                     }
                 } label: {
                     HStack(spacing: 12) {
@@ -88,16 +89,8 @@ public struct ChildProfilesView: View {
                 childProfileService.updateProfile(updated)
             }
         }
-        .alert(
-            localizationManager.tr("Нужна подписка FamilyGuard Pro", "FamilyGuard Pro Required"),
-            isPresented: $showProLimitAlert
-        ) {
-            Button(localizationManager.tr("Понятно", "OK"), role: .cancel) { }
-        } message: {
-            Text(localizationManager.tr(
-                "В бесплатной версии можно добавить 1 ребёнка. Подписка Pro ($4.99/мес) открывает добавление нескольких детей и отключает рекламу для родителей (экран оплаты добавим на следующем этапе).",
-                "The free tier allows 1 child profile. Pro ($4.99/mo) unlocks multiple children and removes guardian ads (paywall will be connected next)."
-            ))
+        .sheet(isPresented: $showPaywall) {
+            PaywallView()
         }
         .alert(
             localizationManager.tr("Нельзя удалить единственный профиль", "Cannot Delete Only Profile"),

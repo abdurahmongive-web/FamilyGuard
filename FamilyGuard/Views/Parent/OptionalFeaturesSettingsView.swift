@@ -12,10 +12,12 @@
 
 import SwiftUI
 import UIKit
+import StoreKit
 
 public struct OptionalFeaturesSettingsView: View {
     @EnvironmentObject private var parentalSettingsService: ParentalSettingsService
     @EnvironmentObject private var familyControlsService: FamilyControlsService
+    @EnvironmentObject private var subscriptionService: SubscriptionService
     @EnvironmentObject private var appState: AppState
     
     @ObservedObject private var streakService = HabitStreakService.shared
@@ -24,6 +26,8 @@ public struct OptionalFeaturesSettingsView: View {
     @State private var showQuickPasscodeSetup = false
     @State private var showParentPinSetup = false
     @State private var showEmergencySetup = false
+    @State private var showPaywall = false
+    @State private var showOfferCodeSheet = false
     @State private var showResetConfirmation = false
     @State private var showNoSelectionAlert = false
     @State private var hasQuickPasscode: Bool = SecurityService.shared.hasQuickPasscode
@@ -162,6 +166,42 @@ public struct OptionalFeaturesSettingsView: View {
                 }
             }
             
+            // Подписка и промокоды
+            Section(
+                header: Text(localizationManager.tr("Подписка и промокоды", "Subscription & Offer Codes")),
+                footer: Text(localizationManager.tr(
+                    "FamilyGuard Pro ($4.99/мес) открывает 2+ детей и отключает рекламу. Промокоды (Offer Codes) активируются через Apple.",
+                    "FamilyGuard Pro ($4.99/mo) unlocks 2+ children and removes ads. Offer codes redeem through Apple."
+                ))
+            ) {
+                HStack {
+                    Text(localizationManager.tr("Текущий тариф", "Current Plan"))
+                    Spacer()
+                    Text(subscriptionService.isPro
+                         ? localizationManager.tr("FamilyGuard Pro", "FamilyGuard Pro")
+                         : localizationManager.tr("Бесплатный (1 ребёнок)", "Free (1 Child)"))
+                        .font(.caption.bold())
+                        .foregroundColor(subscriptionService.isPro ? .green : .secondary)
+                }
+
+                Button(subscriptionService.isPro
+                       ? localizationManager.tr("Управление подпиской Pro", "Manage Pro Plan")
+                       : localizationManager.tr("Оформить FamilyGuard Pro", "Upgrade to FamilyGuard Pro")) {
+                    showPaywall = true
+                }
+
+                Button(localizationManager.tr("Ввести промокод", "Redeem Offer Code")) {
+                    showOfferCodeSheet = true
+                }
+                .foregroundColor(.orange)
+
+                Button(localizationManager.tr("Восстановить покупки", "Restore Purchases")) {
+                    Task {
+                        await subscriptionService.restorePurchases()
+                    }
+                }
+            }
+
             // Язык и управление ролью
             Section(header: Text(localizationManager.tr("Приложение", "App"))) {
                 Picker(localizationManager.tr("Язык интерфейса", "Interface Language"), selection: Binding(
@@ -216,6 +256,14 @@ public struct OptionalFeaturesSettingsView: View {
         .sheet(isPresented: $showEmergencySetup) {
             EmergencyRecoverySetupSheet {
                 refreshSecurityFlags()
+            }
+        }
+        .sheet(isPresented: $showPaywall) {
+            PaywallView()
+        }
+        .offerCodeRedemption(isPresented: $showOfferCodeSheet) { result in
+            Task {
+                await subscriptionService.handleOfferCodeResult(result)
             }
         }
         .alert(localizationManager.tr("Сначала выберите приложения", "Select Apps First"), isPresented: $showNoSelectionAlert) {

@@ -1,0 +1,125 @@
+{
+  "identifier" : "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Purchase"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Verification"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Store Sync"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Subscription Status"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Transaction"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Manage Subscriptions Sheet"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Refund Request Sheet"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Offer Code Redeem Sheet"
+      }
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "B2C3D4E5-F6A7-4B8C-9D0E-1F2A3B4C5D6E",
+      "localizations" : [
+        {
+          "description" : "Unlimited child profiles and ad-free guardian experience",
+          "displayName" : "FamilyGuard Pro",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "Безлимитные профили детей и отключение рекламы для родителей",
+          "displayName" : "FamilyGuard Pro",
+          "locale" : "ru"
+        }
+      ],
+      "name" : "FamilyGuard Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+            {
+              "eligibility" : [
+                "new",
+                "existing",
+                "expired"
+              ],
+              "internalID" : "C3D4E5F6-A7B8-4C9D-0E1F-2A3B4C5D6E7F",
+              "paymentMode" : "free",
+              "referenceName" : "FAMILY_VIP_FREE_MONTH",
+              "subscriptionPeriod" : "P1M"
+            }
+          ],
+          "displayPrice" : "4.99",
+          "familyShareable" : true,
+          "groupNumber" : 1,
+          "internalID" : "D4E5F6A7-B8C9-4D0E-1F2A-3B4C5D6E7F8A",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "2+ child profiles and zero ads for parents",
+              "displayName" : "FamilyGuard Pro Monthly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "2 и более профилей детей и полное отключение рекламы у родителей",
+              "displayName" : "FamilyGuard Pro (Месяц)",
+              "locale" : "ru"
+            }
+          ],
+          "productID" : "com.familyguard.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "FamilyGuard Pro Monthly",
+          "subscriptionGroupID" : "B2C3D4E5-F6A7-4B8C-9D0E-1F2A3B4C5D6E",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

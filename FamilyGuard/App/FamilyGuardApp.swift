@@ -20,6 +20,7 @@ struct FamilyGuardApp: App {
     @StateObject private var parentalSettingsService = ParentalSettingsService.shared
     @StateObject private var localizationManager = LocalizationManager.shared
     @StateObject private var childProfileService = ChildProfileService.shared
+    @StateObject private var subscriptionService = SubscriptionService.shared
     
     var body: some Scene {
         WindowGroup {
@@ -31,6 +32,7 @@ struct FamilyGuardApp: App {
                 .environmentObject(parentalSettingsService)
                 .environmentObject(localizationManager)
                 .environmentObject(childProfileService)
+                .environmentObject(subscriptionService)
                 .environment(\.locale, Locale(identifier: localizationManager.currentLanguage.rawValue))
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
@@ -38,6 +40,7 @@ struct FamilyGuardApp: App {
                         deviceActivityService.refreshActiveMonitorings()
                         parentalSettingsService.refreshFromStorage()
                         childProfileService.refreshFromStorage()
+                        subscriptionService.refreshStatus()
                     }
                 }
         }

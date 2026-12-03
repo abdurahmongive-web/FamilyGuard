@@ -16,10 +16,12 @@ public struct ParentDashboardView: View {
     @EnvironmentObject private var familyControlsService: FamilyControlsService
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
     @EnvironmentObject private var childProfileService: ChildProfileService
+    @EnvironmentObject private var subscriptionService: SubscriptionService
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var showAppPicker = false
     @State private var showExtraTimeSheet = false
+    @State private var showPaywall = false
     @State private var showEmptySelectionAlert = false
     
     public init() {}
@@ -178,10 +180,11 @@ public struct ParentDashboardView: View {
                         .cornerRadius(14)
                     }
                     
-                    if !childProfileService.isProUnlocked {
-                        BannerView()
-                            .frame(height: 50)
-                            .padding(.top, 10)
+                    if !subscriptionService.isPro && !childProfileService.isProUnlocked {
+                        BannerView {
+                            showPaywall = true
+                        }
+                        .padding(.top, 6)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -208,6 +211,9 @@ public struct ParentDashboardView: View {
             }
             .sheet(isPresented: $showExtraTimeSheet) {
                 GrantExtraTimeSheet()
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallView()
             }
             .alert(localizationManager.tr("Выберите приложения", "Select Apps"), isPresented: $showEmptySelectionAlert) {
                 Button(localizationManager.tr("Выбрать", "Select")) {
