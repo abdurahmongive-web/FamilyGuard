@@ -293,15 +293,21 @@ public struct PaywallView: View {
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 16) {
-                Button(localizationManager.tr("Условия использования", "Terms of Use")) {
+                Button {
                     activeLegalDoc = .terms
+                } label: {
+                    Text(localizationManager.tr("Условия использования", "Terms of Use"))
+                        .underline()
+                        .font(.caption2)
                 }
-                .font(.caption2.underline())
 
-                Button(localizationManager.tr("Политика конфиденциальности", "Privacy Policy")) {
+                Button {
                     activeLegalDoc = .privacy
+                } label: {
+                    Text(localizationManager.tr("Политика конфиденциальности", "Privacy Policy"))
+                        .underline()
+                        .font(.caption2)
                 }
-                .font(.caption2.underline())
             }
             .foregroundColor(.secondary)
         }
