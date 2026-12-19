@@ -44,11 +44,11 @@ targets:
     platform: iOS
     sources:
       - path: DeviceActivityMonitorExtension
-    info:
-      path: DeviceActivityMonitorExtension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.DeviceActivityMonitorExtension
+        INFOPLIST_FILE: DeviceActivityMonitorExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: DeviceActivityMonitorExtension/DeviceActivityMonitorExtension.entitlements
 
   ShieldConfigurationExtension:
@@ -56,11 +56,11 @@ targets:
     platform: iOS
     sources:
       - path: ShieldConfigurationExtension
-    info:
-      path: ShieldConfigurationExtension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.ShieldConfigurationExtension
+        INFOPLIST_FILE: ShieldConfigurationExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: ShieldConfigurationExtension/ShieldConfigurationExtension.entitlements
 
   ShieldActionExtension:
@@ -68,11 +68,11 @@ targets:
     platform: iOS
     sources:
       - path: ShieldActionExtension
-    info:
-      path: ShieldActionExtension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.ShieldActionExtension
+        INFOPLIST_FILE: ShieldActionExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: ShieldActionExtension/ShieldActionExtension.entitlements
 
   DeviceActivityReportExtension:
@@ -80,10 +80,10 @@ targets:
     platform: iOS
     sources:
       - path: DeviceActivityReportExtension
-    info:
-      path: DeviceActivityReportExtension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.DeviceActivityReportExtension
+        INFOPLIST_FILE: DeviceActivityReportExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: DeviceActivityReportExtension/DeviceActivityReportExtension.entitlements
 

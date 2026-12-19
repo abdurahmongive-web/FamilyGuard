@@ -39,6 +39,10 @@ jobs:
             test -d "$APP_PATH/PlugIns/$extension.appex"
           done
           test -d "$APP_PATH/Extensions/DeviceActivityReportExtension.appex"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$APP_PATH/PlugIns/DeviceActivityMonitorExtension.appex/Info.plist")" = 'com.apple.deviceactivity.monitor-extension'
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$APP_PATH/PlugIns/ShieldActionExtension.appex/Info.plist")" = 'com.apple.ManagedSettings.shield-action-service'
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$APP_PATH/PlugIns/ShieldConfigurationExtension.appex/Info.plist")" = 'com.apple.ManagedSettingsUI.shield-configuration-service'
+          test "$(plutil -extract EXAppExtensionAttributes.EXExtensionPointIdentifier raw -o - "$APP_PATH/Extensions/DeviceActivityReportExtension.appex/Info.plist")" = 'com.apple.deviceactivityui.report-extension'
 
       - name: Boot an iPhone Simulator
         run: |
