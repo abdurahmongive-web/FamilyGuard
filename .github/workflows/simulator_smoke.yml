@@ -60,7 +60,7 @@ jobs:
         run: |
           if [ -n "${SIMULATOR_ID:-}" ]; then
             xcrun simctl io "$SIMULATOR_ID" screenshot "$RUNNER_TEMP/familyguard-simulator.png" || true
-            xcrun simctl spawn "$SIMULATOR_ID" log show --last 3m --style compact --predicate 'process == "FamilyGuard"' > "$RUNNER_TEMP/familyguard-simulator.log" || true
+            xcrun simctl spawn "$SIMULATOR_ID" log show --last 30s --style compact --predicate 'process == "FamilyGuard"' > "$RUNNER_TEMP/familyguard-simulator.log" || true
           fi
 
       - name: Upload screenshot and logs
