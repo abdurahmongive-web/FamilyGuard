@@ -388,11 +388,11 @@ struct ScheduleListView: View {
         
         if isEnabled {
             let started = deviceActivityService.startScheduleMonitoring(for: schedules[index])
-            if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+            if !started {
                 schedules[index].isEnabled = false
                 schedules[index].oneTimeEndDate = previousOneTimeEndDate
                 saveSchedules()
-                errorAlertMessage = error
+                errorAlertMessage = deviceActivityService.errorMessage ?? "Failed to start schedule monitoring."
                 showErrorAlert = true
                 return
             }
@@ -436,10 +436,10 @@ struct ScheduleListView: View {
         upsertSchedule(newSchedule)
         
         let started = deviceActivityService.startScheduleMonitoring(for: newSchedule)
-        if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+        if !started {
             schedules.removeAll { $0.id == newSchedule.id }
             saveSchedules()
-            errorAlertMessage = error
+            errorAlertMessage = deviceActivityService.errorMessage ?? "Failed to start schedule monitoring."
             showErrorAlert = true
             return
         }

@@ -143,19 +143,20 @@ struct RoleSelectionView: View {
     private func handleChildRoleSelection() async {
         guard !isAuthorizingChild else { return }
         isAuthorizingChild = true
-        if AppGroupStorage.shared.isAppGroupAvailable {
-            await familyControlsService.requestChildAuthorization()
-        } else {
-            familyControlsService.clearError()
-        }
+        await familyControlsService.requestChildAuthorization()
         _ = await NotificationService.shared.requestPermission()
         isAuthorizingChild = false
         
-        if AppGroupStorage.shared.isAppGroupAvailable && !familyControlsService.isAuthorized {
-            childAuthError = familyControlsService.errorMessage ?? localizationManager.tr(
-                "Авторизация Screen Time для ребёнка не была выдана.",
-                "Screen Time child authorization was not granted."
-            )
+        if !familyControlsService.isAuthorized || !AppGroupStorage.shared.isAppGroupAvailable {
+            childAuthError = !AppGroupStorage.shared.isAppGroupAvailable
+                ? localizationManager.tr(
+                    "Общая группа приложения недоступна. Проверьте подпись и права App Groups.",
+                    "The app group is unavailable. Check signing and App Groups entitlements."
+                )
+                : familyControlsService.errorMessage ?? localizationManager.tr(
+                    "Авторизация Screen Time для ребёнка не была выдана.",
+                    "Screen Time child authorization was not granted."
+                )
             showChildAuthAlert = true
             return
         }

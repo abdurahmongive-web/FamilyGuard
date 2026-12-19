@@ -92,6 +92,7 @@ struct BlockNowView: View {
     /// Когда true — открывается системный пикер Apple для выбора приложений.
     /// Пикер показывается как sheet (модальный экран поверх текущего).
     @State private var isPickerPresented: Bool = false
+    @State private var showProtectionUnavailableAlert: Bool = false
     
     // MARK: - Body
     
@@ -157,6 +158,14 @@ struct BlockNowView: View {
         
         /// .navigationTitle — заголовок экрана в navigation bar.
         .navigationTitle(localizationManager.tr("Мгновенная блокировка", "Block Now"))
+        .alert(localizationManager.tr("Защита недоступна", "Protection unavailable"), isPresented: $showProtectionUnavailableAlert) {
+            Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
+        } message: {
+            Text(localizationManager.tr(
+                "Проверьте разрешение Screen Time, подпись приложения и доступ к App Groups.",
+                "Check Screen Time authorization, app signing, and App Groups access."
+            ))
+        }
     }
     
     // MARK: - Unblocked State View (Экран "Не заблокировано")
@@ -330,7 +339,9 @@ struct BlockNowView: View {
             /// 2. Записывает категории в blockNowStore.shield.applicationCategories
             /// 3. Устанавливает isBlockNowActive = true
             /// 4. Сохраняет статус в AppGroupStorage
-            managedSettingsService.blockNow(selection: selection)
+            if !managedSettingsService.blockNow(selection: selection) {
+                showProtectionUnavailableAlert = true
+            }
         } label: {
             HStack {
                 Spacer()

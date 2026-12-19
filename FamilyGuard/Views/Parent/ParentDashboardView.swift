@@ -23,6 +23,7 @@ public struct ParentDashboardView: View {
     @State private var showExtraTimeSheet = false
     @State private var showPaywall = false
     @State private var showEmptySelectionAlert = false
+    @State private var showProtectionUnavailableAlert = false
     
     public init() {}
     
@@ -52,7 +53,9 @@ public struct ParentDashboardView: View {
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
                             } else if familyControlsService.hasSelection {
-                                managedSettingsService.blockNow(selection: familyControlsService.activitySelection)
+                                if !managedSettingsService.blockNow(selection: familyControlsService.activitySelection) {
+                                    showProtectionUnavailableAlert = true
+                                }
                             } else {
                                 showEmptySelectionAlert = true
                             }
@@ -168,6 +171,9 @@ public struct ParentDashboardView: View {
                                 set: { enabled in
                                     if enabled {
                                         managedSettingsService.enableChildProtection()
+                                        if !managedSettingsService.isChildProtectionActive {
+                                            showProtectionUnavailableAlert = true
+                                        }
                                     } else {
                                         managedSettingsService.disableChildProtection()
                                     }
@@ -224,6 +230,14 @@ public struct ParentDashboardView: View {
                 Text(localizationManager.tr(
                     "Чтобы активировать мгновенную блокировку, сначала выберите хотя бы одно приложение, категорию или сайт.",
                     "To enable instant block, select at least one app, category, or website first."
+                ))
+            }
+            .alert(localizationManager.tr("Защита недоступна", "Protection unavailable"), isPresented: $showProtectionUnavailableAlert) {
+                Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
+            } message: {
+                Text(localizationManager.tr(
+                    "Проверьте разрешение Screen Time, подпись приложения и доступ к App Groups.",
+                    "Check Screen Time authorization, app signing, and App Groups access."
                 ))
             }
         }

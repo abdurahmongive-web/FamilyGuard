@@ -164,10 +164,10 @@ struct LimitListView: View {
         
         if isEnabled {
             let started = deviceActivityService.startDailyLimitMonitoring(for: limits[index])
-            if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+            if !started {
                 limits[index].isEnabled = false
                 saveLimits()
-                alertMessage = error
+                alertMessage = deviceActivityService.errorMessage ?? "Failed to start limit monitoring."
                 showErrorAlert = true
                 return
             }

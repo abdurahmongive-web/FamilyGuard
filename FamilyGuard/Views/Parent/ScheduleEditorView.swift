@@ -350,13 +350,13 @@ struct ScheduleEditorView: View {
         
         if schedule.isEnabled {
             let started = deviceActivityService.startScheduleMonitoring(for: schedule)
-            if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+            if !started {
                 AppGroupStorage.shared.saveSchedules(previousSchedules)
                 if let existing = existingSchedule, existing.isEnabled {
                     _ = deviceActivityService.startScheduleMonitoring(for: existing)
                 }
                 alertTitle = localizationManager.tr("Уведомление мониторинга", "Monitoring Notice")
-                alertMessage = error
+                alertMessage = deviceActivityService.errorMessage ?? "Failed to start schedule monitoring."
                 shouldDismissAfterAlert = false
                 showAlert = true
                 return

@@ -40,6 +40,11 @@ final class DeviceActivityService: ObservableObject {
     @discardableResult
     func startDailyLimitMonitoring(for limit: AppLimit) -> Bool {
         errorMessage = nil
+        guard AppGroupStorage.shared.isAppGroupAvailable,
+              FamilyControlsService.shared.isAuthorized else {
+            errorMessage = "Screen Time authorization or App Groups access is unavailable. Check app signing and permissions."
+            return false
+        }
         
         guard limit.isEnabled else {
             print("ℹ️ [DeviceActivityService] Лимит '\(limit.name)' отключён, пропускаем")
@@ -125,6 +130,11 @@ final class DeviceActivityService: ObservableObject {
     @discardableResult
     func startScheduleMonitoring(for schedule: BlockSchedule) -> Bool {
         errorMessage = nil
+        guard AppGroupStorage.shared.isAppGroupAvailable,
+              FamilyControlsService.shared.isAuthorized else {
+            errorMessage = "Screen Time authorization or App Groups access is unavailable. Check app signing and permissions."
+            return false
+        }
         
         guard schedule.isEnabled else {
             print("ℹ️ [DeviceActivityService] Расписание '\(schedule.name)' отключено")

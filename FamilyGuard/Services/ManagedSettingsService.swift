@@ -139,6 +139,8 @@ public final class ManagedSettingsService: ObservableObject {
     
     @discardableResult
     public func blockNow(selection: FamilyActivitySelection) -> Bool {
+        guard AppGroupStorage.shared.isAppGroupAvailable,
+              FamilyControlsService.shared.isAuthorized else { return false }
         guard hasAnySelection(selection) else {
             print("⚠️ [ManagedSettingsService] Невозможно заблокировать: ничего не выбрано")
             return false
@@ -409,6 +411,8 @@ public final class ManagedSettingsService: ObservableObject {
     // MARK: - Child Protection
     
     public func enableChildProtection() {
+        guard AppGroupStorage.shared.isAppGroupAvailable,
+              FamilyControlsService.shared.isAuthorized else { return }
         protectionStore.application.denyAppRemoval = true
         protectionStore.application.denyAppInstallation = true
         protectionStore.dateAndTime.requireAutomaticDateAndTime = true

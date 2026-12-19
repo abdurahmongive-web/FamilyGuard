@@ -317,43 +317,29 @@ struct ParentAuthorizationView: View {
             authState = .loading
         }
 
-        if AppGroupStorage.shared.isAppGroupAvailable {
-            // Запрос авторизации Screen Time и локальных уведомлений
-            await familyControlsService.requestIndividualAuthorization()
-            _ = await NotificationService.shared.requestPermission()
+        await familyControlsService.requestIndividualAuthorization()
+        _ = await NotificationService.shared.requestPermission()
 
-            // В полноценной сборке с entitlements проверяем реальный статус авторизации
-            if let errorMessage = familyControlsService.errorMessage {
-                withAnimation {
-                    authState = .error(errorMessage)
-                }
-            } else if familyControlsService.authorizationStatus == .denied {
-                withAnimation {
-                    authState = .denied
-                }
-            } else if familyControlsService.authorizationStatus == .approved {
-                withAnimation {
-                    authState = .success
-                }
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                appState.proceedToParentDashboard()
-            } else {
-                withAnimation {
-                    authState = .error(localizationManager.tr(
-                        "Произошла непредвиденная ошибка. Попробуйте ещё раз.",
-                        "An unexpected error occurred. Please try again."
-                    ))
-                }
+        if let errorMessage = familyControlsService.errorMessage {
+            authState = .error(errorMessage)
+        } else if familyControlsService.authorizationStatus == .denied {
+            authState = .denied
+        } else if familyControlsService.authorizationStatus == .approved {
+            guard AppGroupStorage.shared.isAppGroupAvailable else {
+                authState = .error(localizationManager.tr(
+                    "Общая группа приложения недоступна. Проверьте подпись и права App Groups.",
+                    "The app group is unavailable. Check signing and App Groups entitlements."
+                ))
+                return
             }
-        } else {
-            // В nerfed-режиме (без restricted entitlements) не оставляем ошибку авторизации и переходим в панель опекуна
-            familyControlsService.clearError()
-            _ = await NotificationService.shared.requestPermission()
-            withAnimation {
-                authState = .success
-            }
+            authState = .success
             try? await Task.sleep(nanoseconds: 800_000_000)
             appState.proceedToParentDashboard()
+        } else {
+            authState = .error(localizationManager.tr(
+                "Авторизация Screen Time не завершена. Попробуйте ещё раз.",
+                "Screen Time authorization is incomplete. Please try again."
+            ))
         }
     }
 }

@@ -288,12 +288,12 @@ struct LimitEditorView: View {
         
         if savedLimit.isEnabled {
             let started = deviceActivityService.startDailyLimitMonitoring(for: savedLimit)
-            if !started, let error = deviceActivityService.errorMessage, AppGroupStorage.shared.isAppGroupAvailable {
+            if !started {
                 AppGroupStorage.shared.saveLimits(previousLimits)
                 if let existing = existingLimit, existing.isEnabled {
                     _ = deviceActivityService.startDailyLimitMonitoring(for: existing)
                 }
-                monitoringErrorMessage = error
+                monitoringErrorMessage = deviceActivityService.errorMessage ?? "Failed to start limit monitoring."
                 showMonitoringErrorAlert = true
                 return
             }
