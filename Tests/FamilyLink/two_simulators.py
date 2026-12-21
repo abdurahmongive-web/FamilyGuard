@@ -3,11 +3,17 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import time
 
 def run(*args):
     print("Running", " ".join(args[:4]), flush=True)
-    return subprocess.check_output(args, text=True, timeout=180).strip()
+    # Simulator services can inherit stdout and keep a pipe open after
+    # simctl exits. A regular file avoids waiting for EOF from those services.
+    with tempfile.TemporaryFile(mode="w+") as output:
+        subprocess.run(args, stdout=output, check=True, timeout=180)
+        output.seek(0)
+        return output.read().strip()
 
 def sim(*args):
     return run("xcrun", "simctl", *args)
