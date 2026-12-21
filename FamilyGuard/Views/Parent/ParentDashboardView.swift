@@ -32,6 +32,13 @@ public struct ParentDashboardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     
+                    Button(localizationManager.tr("Управлять iPhone ребёнка", "Manage a child’s iPhone")) {
+                        UserDefaults.standard.set(true, forKey: "guardianRemoteMode")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Text(localizationManager.tr("Правила ниже действуют на этом iPhone", "The controls below apply to this iPhone"))
+                        .font(.caption)
+
                     // 0. Карточка активного профиля ребёнка
                     NavigationLink(destination: ChildProfilesView()) {
                         ActiveChildProfileCard(

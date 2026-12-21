@@ -11,6 +11,7 @@ import FamilyControls
 @main
 struct FamilyGuardApp: App {
     
+    @UIApplicationDelegateAdaptor(LinkAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
     
     @StateObject private var appState = AppState()
@@ -36,6 +37,7 @@ struct FamilyGuardApp: App {
                 .environment(\.locale, Locale(identifier: localizationManager.currentLanguage.rawValue))
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
+                        Task { await FamilyLink.shared.refresh() }
                         managedSettingsService.refreshFromStorage()
                         deviceActivityService.refreshActiveMonitorings()
                         parentalSettingsService.refreshFromStorage()
@@ -67,7 +69,7 @@ struct FamilyGuardApp: App {
             
         case .parentDashboard:
             GuardianAuthGateView {
-                ParentDashboardView()
+                GuardianHome()
             }
             
         case .childDashboard:

@@ -119,6 +119,13 @@ struct ParentAuthorizationView: View {
 
                 case .idle:
                     // ── Начальное состояние: кнопка «Authorize» ──
+                    Button(localizationManager.tr("Управлять iPhone ребёнка", "Manage a child’s iPhone")) {
+                        UserDefaults.standard.set(true, forKey: "guardianRemoteMode")
+                        appState.proceedToParentDashboard()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Text(localizationManager.tr("Для настройки этого iPhone", "For controls on this iPhone"))
+                        .font(.caption)
                     authorizeButton
 
                 case .loading:

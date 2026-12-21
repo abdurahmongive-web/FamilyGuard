@@ -12,6 +12,7 @@ struct LimitEditorView: View {
     // MARK: - Properties
     
     let existingLimit: AppLimit?
+    let remote: Bool
     var onSave: (AppLimit) -> Void
     
     // MARK: - State Properties
@@ -35,8 +36,9 @@ struct LimitEditorView: View {
     
     // MARK: - Init
     
-    init(existingLimit: AppLimit? = nil, onSave: @escaping (AppLimit) -> Void) {
+    init(existingLimit: AppLimit? = nil, remote: Bool = false, onSave: @escaping (AppLimit) -> Void) {
         self.existingLimit = existingLimit
+        self.remote = remote
         self.onSave = onSave
         if let existing = existingLimit {
             _name = State(initialValue: existing.name)
@@ -273,6 +275,12 @@ struct LimitEditorView: View {
             createdAt: existingLimit?.createdAt ?? Date()
         )
         
+        if remote {
+            onSave(savedLimit)
+            dismiss()
+            return
+        }
+
         let previousLimits = AppGroupStorage.shared.loadLimits()
         var updatedLimits = previousLimits
         if let index = updatedLimits.firstIndex(where: { $0.id == savedLimit.id }) {

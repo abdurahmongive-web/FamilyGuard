@@ -79,6 +79,13 @@ public struct ChildDashboardView: View {
                         }
                     }
                     
+                    NavigationLink {
+                        FamilyLinkView(role: .child)
+                    } label: {
+                        Label(localizationManager.tr("Связь с опекуном", "Guardian connection"), systemImage: "link")
+                    }
+                    .buttonStyle(.bordered)
+
                     // Переход к квестам
                     NavigationLink(destination: ChildQuestsView()) {
                         HStack(spacing: 14) {
@@ -233,6 +240,7 @@ public struct ChildDashboardView: View {
                     schedules = AppGroupStorage.shared.loadSchedules()
                 }
             }
+            .onReceive(FamilyLink.shared.$state) { _ in reloadData() }
             .sheet(isPresented: $showQuickPasscode, onDismiss: reloadData) {
                 QuickPasscodeModalView()
             }

@@ -9,6 +9,7 @@ import FamilyControls
 
 struct ScheduleEditorView: View {
     let existingSchedule: BlockSchedule?
+    let remote: Bool
     var onSave: ((BlockSchedule) -> Void)? = nil
     
     // MARK: - Environment
@@ -44,8 +45,9 @@ struct ScheduleEditorView: View {
     
     // MARK: - Init
     
-    init(existingSchedule: BlockSchedule? = nil, onSave: ((BlockSchedule) -> Void)? = nil) {
+    init(existingSchedule: BlockSchedule? = nil, remote: Bool = false, onSave: ((BlockSchedule) -> Void)? = nil) {
         self.existingSchedule = existingSchedule
+        self.remote = remote
         self.onSave = onSave
         
         if let existing = existingSchedule {
@@ -335,6 +337,12 @@ struct ScheduleEditorView: View {
             oneTimeEndDate: resolvedOneTimeEndDate
         )
         
+        if remote {
+            onSave?(schedule)
+            dismiss()
+            return
+        }
+
         let previousSchedules = AppGroupStorage.shared.loadSchedules()
         var updatedSchedules = previousSchedules
         if let index = updatedSchedules.firstIndex(where: { $0.id == schedule.id }) {
