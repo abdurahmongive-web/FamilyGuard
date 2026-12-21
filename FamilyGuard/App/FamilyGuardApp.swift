@@ -23,8 +23,30 @@ struct FamilyGuardApp: App {
     @StateObject private var childProfileService = ChildProfileService.shared
     @StateObject private var subscriptionService = SubscriptionService.shared
     
+    private var simulationRole: String? {
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--simulate-parent") { return "parent" }
+        if args.contains("--simulate-child") { return "child" }
+        #endif
+        return nil
+    }
+
     var body: some Scene {
         WindowGroup {
+            #if DEBUG && targetEnvironment(simulator)
+            if let simulationRole {
+                SimulatorLinkView(role: simulationRole)
+            } else {
+                applicationContent
+            }
+            #else
+            applicationContent
+            #endif
+        }
+    }
+
+    private var applicationContent: some View {
             currentContentView
                 .environmentObject(appState)
                 .environmentObject(familyControlsService)
@@ -45,7 +67,6 @@ struct FamilyGuardApp: App {
                         subscriptionService.refreshStatus()
                     }
                 }
-        }
     }
     
     @ViewBuilder

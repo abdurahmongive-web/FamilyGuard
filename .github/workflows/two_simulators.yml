@@ -1,0 +1,30 @@
+name: FamilyGuard two simulator link test
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/familyguard-two-simulators
+jobs:
+  link:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build debug simulator app
+        run: |
+          xcodegen generate
+          xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/FamilyGuardDerived" CODE_SIGNING_ALLOWED=NO
+      - name: Run parent and child simulators
+        run: python3 Tests/FamilyLink/two_simulators.py
+      - name: Upload screenshots and receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: two-simulator-evidence
+          path: |
+            ${{ runner.temp }}/parent.png
+            ${{ runner.temp }}/child.png
+            ${{ runner.temp }}/result.json
+          if-no-files-found: warn
