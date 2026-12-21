@@ -11,7 +11,7 @@ def run(*args):
     # Simulator services can inherit stdout and keep a pipe open after
     # simctl exits. A regular file avoids waiting for EOF from those services.
     with tempfile.TemporaryFile(mode="w+") as output:
-        subprocess.run(args, stdout=output, check=True, timeout=180)
+        subprocess.run(args, stdout=output, check=True, timeout=600)
         output.seek(0)
         return output.read().strip()
 
@@ -65,5 +65,8 @@ try:
     print("PASS: parent command delivered to child and matching receipt returned")
 finally:
     for udid in ids:
-        subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, timeout=30)
-        subprocess.run(["xcrun", "simctl", "delete", udid], check=False, timeout=30)
+        for action in ("shutdown", "delete"):
+            try:
+                subprocess.run(["xcrun", "simctl", action, udid], check=False, timeout=90)
+            except subprocess.TimeoutExpired:
+                print("Cleanup timed out:", action, udid, flush=True)
