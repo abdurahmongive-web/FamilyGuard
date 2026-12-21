@@ -39,12 +39,16 @@ struct RemoteRules: Codable {
         let activeSchedules = schedules.filter { !$0.isExpiredOneTime() }
         let oldBonus = storage.getBonusTimeExpiration()
         let activeBonus = bonusUntil.flatMap { $0 > Date() ? $0 : nil }
+        monitor.refreshActiveMonitorings()
+        let active = Set(monitor.activeMonitorings)
         let changedLimits = limits.filter { rule in
-            !oldLimits.contains { $0.id == rule.id && $0.minutesPerDay == rule.minutesPerDay &&
+            if rule.isEnabled && !active.contains("com.familyguard.limit.\(rule.id.uuidString)") { return true }
+            return !oldLimits.contains { $0.id == rule.id && $0.minutesPerDay == rule.minutesPerDay &&
                 $0.selection == rule.selection && $0.isEnabled == rule.isEnabled }
         }
         let changedSchedules = activeSchedules.filter { rule in
-            !oldSchedules.contains { $0.id == rule.id && $0.startHour == rule.startHour &&
+            if rule.isEnabled && !active.contains(rule.activityName.rawValue) { return true }
+            return !oldSchedules.contains { $0.id == rule.id && $0.startHour == rule.startHour &&
                 $0.startMinute == rule.startMinute && $0.endHour == rule.endHour &&
                 $0.endMinute == rule.endMinute && $0.selection == rule.selection &&
                 $0.isEnabled == rule.isEnabled && $0.repeats == rule.repeats &&
@@ -53,6 +57,8 @@ struct RemoteRules: Codable {
         storage.saveLimits(limits)
         storage.saveSchedules(activeSchedules)
         do {
+            guard storage.loadLimits().map(\.id) == limits.map(\.id),
+                  storage.loadSchedules().map(\.id) == activeSchedules.map(\.id) else { throw LinkFailure.storage }
             for rule in changedLimits where rule.isEnabled {
                 guard monitor.startDailyLimitMonitoring(for: rule) else { throw LinkFailure.monitoring }
             }

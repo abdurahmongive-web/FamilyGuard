@@ -40,6 +40,29 @@ struct LinkEnvelope: Codable {
     let handledRequest: UUID?
 }
 
+// The receiver can retry a failed installation, but it must never apply an
+// older policy after seeing a newer one, even if the new installation failed.
+extension LinkReceipt {
+    mutating func receive(_ message: LinkEnvelope, installed: inout LinkStamp?,
+                          authorized: Bool, apply: () throws -> Void) throws {
+        let fresh = try message.stamp.delivery(for: pair, after: installed)
+        if let seen = stamp { _ = try message.stamp.delivery(for: pair, after: seen) }
+        if result == .released && message.stamp != stamp { throw LinkFailure.conflict }
+        stamp = message.stamp
+        if !authorized {
+            result = .permissionRequired
+        } else if fresh || result == .permissionRequired || result == .failed {
+            do {
+                try apply()
+                installed = message.stamp
+                result = message.disconnect ? .released : .installed
+                if message.handledRequest == request || message.disconnect { request = nil }
+            } catch LinkFailure.authorization { result = .permissionRequired }
+            catch { result = .failed }
+        }
+    }
+}
+
 // A timeout after server commit is a successful retry only if both the
 // identifier and bytes match. Never overwrite another writer's changes.
 struct LinkOutbox: Codable {

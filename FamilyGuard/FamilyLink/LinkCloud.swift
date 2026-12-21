@@ -51,6 +51,19 @@ struct LinkCloud {
         let participant = try await container.shareParticipant(forUserRecordID: CKRecord.ID(recordName: link.peer))
         participant.permission = .readOnly
         _ = try await mine.save(CKRecordZone(zoneID: zone))
+        // Recover a reply invitation if the connection dropped after iCloud
+        // committed it but before the URL was saved on this phone.
+        do {
+            let existing = try await mine.record(for: link.root(outgoing: true))
+            guard let reference = existing.share,
+                  let saved = try await mine.record(for: reference.recordID) as? CKShare,
+                  saved.publicPermission == .none,
+                  saved.participants.count == 2,
+                  saved.participants.contains(where: {
+                      $0.userIdentity.userRecordID?.recordName == link.peer && $0.permission == .readOnly
+                  }), let url = saved.url, existing["payload"] == nil else { throw LinkFailure.conflict }
+            return url
+        } catch let error as CKError where error.code == .unknownItem { }
         let root = CKRecord(recordType: "FamilyLink", recordID: link.root(outgoing: true))
         let share = CKShare(rootRecord: root)
         share.publicPermission = .none
@@ -65,7 +78,8 @@ struct LinkCloud {
     }
 
     func accept(_ code: String, role: UserRole, peer: String, pair: UUID?) async throws -> LinkIdentity {
-        guard let bytes = Data(base64Encoded: code.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard code.utf8.count < 8192,
+              let bytes = Data(base64Encoded: code.trimmingCharacters(in: .whitespacesAndNewlines)),
               let url = URL(dataRepresentation: bytes, relativeTo: nil), url.scheme == "https" else {
             throw LinkFailure.invitation
         }

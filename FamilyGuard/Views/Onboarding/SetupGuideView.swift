@@ -24,8 +24,8 @@ public struct SetupGuideView: View {
                     .fontWeight(.bold)
                 
                 Text(localizationManager.tr(
-                    "4 простых шага для безопасного контроля без проводов и паролей",
-                    "4 simple steps for safe control without cables or passwords"
+                    "Настройте связь на двух iPhone",
+                    "Connect two iPhones"
                 ))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
@@ -62,10 +62,10 @@ public struct SetupGuideView: View {
                         step: "3",
                         icon: "key.fill",
                         color: .orange,
-                        title: localizationManager.tr("Экстренный Мастер-PIN", "Emergency Master PIN"),
+                        title: localizationManager.tr("Приглашения iCloud", "iCloud invitations"),
                         description: localizationManager.tr(
-                            "Задайте 6-значный код восстановления на случай потери вашего телефона.",
-                            "Set up a 6-digit recovery code in case your phone is lost."
+                            "У опекуна выберите «Управлять iPhone ребёнка». В разделе «Связь с опекуном» на втором телефоне введите код и верните ответный код опекуну.",
+                            "Select Manage a child’s iPhone. Open Guardian connection on the other phone, enter the code and return the reply code."
                         )
                     )
                     
@@ -73,10 +73,10 @@ public struct SetupGuideView: View {
                         step: "4",
                         icon: "checkmark.shield.fill",
                         color: .green,
-                        title: localizationManager.tr("Готово к защите", "Ready to Protect"),
+                        title: localizationManager.tr("Проверка связи", "Check connection"),
                         description: localizationManager.tr(
-                            "Управляйте дневными лимитами, расписаниями сна и блокируйте игры в один клик.",
-                            "Manage daily limits, bedtime schedules, and block games in one tap."
+                            "Отправьте первое правило, откройте FamilyGuard на обоих телефонах и проверьте ответ ребёнка.",
+                            "Send a rule, open FamilyGuard on both phones and check the child device’s reply."
                         )
                     )
                 }

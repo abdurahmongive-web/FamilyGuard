@@ -171,6 +171,7 @@ final class FamilyLink: ObservableObject {
             catch { backgroundUnavailable = true }
             if subscribed { backgroundUnavailable = false }
         }
+        if link.role == .child && value.receipt.result == .released && !value.dirty { return }
         let record = try await cloud.read(link)
         guard try await cloud.account() == link.account, state?.identity.pair == link.pair,
               AppGroupStorage.shared.loadUserRole() == link.role.rawValue else { throw LinkFailure.account }
@@ -208,27 +209,15 @@ final class FamilyLink: ObservableObject {
     }
 
     private func receive(_ message: LinkEnvelope, into value: inout LinkState) throws {
-        let link = value.identity
-        let fresh = try message.stamp.delivery(for: link.pair, after: value.installed)
-        if let seen = value.receipt.stamp {
-            _ = try message.stamp.delivery(for: link.pair, after: seen)
-        }
         let previous = value.receipt
-        value.receipt.stamp = message.stamp
+        guard previous.pair == value.identity.pair else { throw LinkFailure.conflict }
+        try value.receipt.receive(message, installed: &value.installed,
+                                  authorized: AuthorizationCenter.shared.authorizationStatus == .approved) {
+            let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
+            try (message.disconnect ? RemoteRules() : rules).install()
+        }
         value.connected = true
         value.invitation = nil
-        if AuthorizationCenter.shared.authorizationStatus != .approved {
-            value.receipt.result = .permissionRequired
-        } else if fresh || previous.result == .permissionRequired {
-            do {
-                let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
-                try (message.disconnect ? RemoteRules() : rules).install()
-                value.installed = message.stamp
-                value.receipt.result = message.disconnect ? .released : .installed
-                if message.handledRequest == value.receipt.request || message.disconnect { value.receipt.request = nil }
-            } catch LinkFailure.authorization { value.receipt.result = .permissionRequired }
-            catch { value.receipt.result = .failed }
-        }
         value.dirty = value.dirty || previous != value.receipt
     }
 
@@ -243,7 +232,8 @@ final class FamilyLink: ObservableObject {
                       value.receipt.stamp == value.lastSent?.stamp && value.receipt.result == .released)
                 else { throw LinkFailure.conflict }
             } else {
-                guard value.receipt.result == .released, !value.dirty else { throw LinkFailure.conflict }
+                guard (!value.connected && value.installed == nil) ||
+                      (value.receipt.result == .released && !value.dirty) else { throw LinkFailure.conflict }
                 // Keep the release receipt available until the guardian has read it.
                 do {
                     _ = try await cloud.read(link)

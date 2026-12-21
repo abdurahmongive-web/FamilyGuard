@@ -34,4 +34,24 @@ reply.result = .failed
 precondition(!reply.confirms(next))
 reply.result = .installed
 precondition(reply.confirms(next))
-print("Passed: offline queue, replay, ordering, isolation, stale and failed receipts")
+var child = LinkReceipt(pair: pair)
+var installed: LinkStamp?
+var writes = 0
+try child.receive(first, installed: &installed, authorized: false) { fatalError("Unauthorized write") }
+precondition(child.result == .permissionRequired && installed == nil)
+try child.receive(first, installed: &installed, authorized: true) { writes += 1 }
+try child.receive(first, installed: &installed, authorized: true) { writes += 1 }
+precondition(writes == 1 && child.confirms(first.stamp))
+let second = queue.pending!
+child.request = second.handledRequest
+try child.receive(second, installed: &installed, authorized: true) { throw LinkFailure.monitoring }
+precondition(installed == first.stamp && child.result == .failed && child.request != nil)
+mustReject { try child.receive(first, installed: &installed, authorized: true) { fatalError("Rollback") } }
+try child.receive(second, installed: &installed, authorized: true) { writes += 1 }
+precondition(child.confirms(next) && child.request == nil && writes == 2)
+let release = LinkEnvelope(stamp: LinkStamp(pair: pair, revision: 3, change: UUID()),
+                           rules: Data(), disconnect: true, handledRequest: nil)
+try child.receive(release, installed: &installed, authorized: true) { writes += 1 }
+precondition(child.result == .released && installed == release.stamp && writes == 3)
+mustReject { try child.receive(second, installed: &installed, authorized: true) { fatalError("Reopened revoked pair") } }
+print("Passed: queue, replay, isolation, stale receipts, authorization, retry, request and release")

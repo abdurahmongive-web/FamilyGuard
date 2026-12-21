@@ -26,6 +26,14 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Compile device code without signing
+        run: |
+          xcodebuild build -quiet \
+            -project FamilyGuard.xcodeproj -scheme FamilyGuard \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/FamilyGuardDevice" \
+            CODE_SIGNING_ALLOWED=NO
+
       - name: Build for iOS Simulator
         run: |
           xcodebuild build \
@@ -41,6 +49,7 @@ jobs:
         run: |
           APP_PATH="$RUNNER_TEMP/FamilyGuardDerived/Build/Products/Debug-iphonesimulator/FamilyGuard.app"
           test -d "$APP_PATH"
+          plutil -extract UIBackgroundModes json -o - "$APP_PATH/Info.plist" | grep -q remote-notification
           for extension in DeviceActivityMonitorExtension ShieldActionExtension ShieldConfigurationExtension; do
             test -d "$APP_PATH/PlugIns/$extension.appex"
           done

@@ -123,6 +123,8 @@ struct FamilyLinkView: View {
                 Button(tr("Подтвердить ответный код", "Confirm return code")) { Task { await link.confirm(code: code) } }
                     .disabled(code.isEmpty)
                 Button(tr("Отменить приглашение", "Cancel invitation"), role: .destructive) { Task { await link.finish() } }
+            } else if link.failure == .invitation {
+                Button(tr("Убрать отменённое приглашение", "Clear cancelled invitation")) { Task { await link.finish() } }
             }
         }
     }
