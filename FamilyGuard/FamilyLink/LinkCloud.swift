@@ -1,0 +1,128 @@
+import CloudKit
+import UIKit
+
+struct LinkIdentity: Codable {
+    let pair: UUID
+    let role: UserRole
+    let account: String
+    let peer: String
+
+    func zone(outgoing: Bool) -> CKRecordZone.ID {
+        let rules = (role == .parent) == outgoing
+        return CKRecordZone.ID(zoneName: (rules ? "Rules-" : "Replies-") + pair.uuidString,
+                               ownerName: outgoing ? CKCurrentUserDefaultName : peer)
+    }
+
+    func root(outgoing: Bool) -> CKRecord.ID {
+        CKRecord.ID(recordName: "FamilyLink", zoneID: zone(outgoing: outgoing))
+    }
+}
+
+@MainActor
+struct LinkCloud {
+    static let identifier = "iCloud.com.familyguard.FamilyGuard"
+    let container: CKContainer
+    var mine: CKDatabase { container.privateCloudDatabase }
+    var incoming: CKDatabase { container.sharedCloudDatabase }
+
+    init() throws {
+        // Unsigned simulator builds cannot instantiate an entitled container.
+        #if targetEnvironment(simulator)
+        throw LinkFailure.unavailable
+        #else
+        container = CKContainer(identifier: Self.identifier)
+        #endif
+    }
+
+    func account() async throws -> String {
+        guard try await container.accountStatus() == .available else { throw LinkFailure.account }
+        return try await container.userRecordID().recordName
+    }
+
+    func resolve(_ email: String) async throws -> String {
+        let participant = try await container.shareParticipant(forEmailAddress: email.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let id = participant.userIdentity.userRecordID else { throw LinkFailure.invitation }
+        return id.recordName
+    }
+
+    // One custom zone per direction. Never grant write access to the other account.
+    func offer(_ link: LinkIdentity) async throws -> URL {
+        let zone = link.zone(outgoing: true)
+        let participant = try await container.shareParticipant(forUserRecordID: CKRecord.ID(recordName: link.peer))
+        participant.permission = .readOnly
+        _ = try await mine.save(CKRecordZone(zoneID: zone))
+        let root = CKRecord(recordType: "FamilyLink", recordID: link.root(outgoing: true))
+        let share = CKShare(rootRecord: root)
+        share.publicPermission = .none
+        share[CKShare.SystemFieldKey.title] = "FamilyGuard" as CKRecordValue
+        share.addParticipant(participant)
+        let result = try await mine.modifyRecords(saving: [root, share], deleting: [],
+                                                  savePolicy: .ifServerRecordUnchanged, atomically: true)
+        for item in result.saveResults.values { _ = try item.get() }
+        guard let saved = try result.saveResults[share.recordID]?.get() as? CKShare,
+              let url = saved.url else { throw LinkFailure.invitation }
+        return url
+    }
+
+    func accept(_ code: String, role: UserRole, peer: String, pair: UUID?) async throws -> LinkIdentity {
+        guard let bytes = Data(base64Encoded: code.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let url = URL(dataRepresentation: bytes, relativeTo: nil), url.scheme == "https" else {
+            throw LinkFailure.invitation
+        }
+        let account = try await account()
+        let metadata = try await container.shareMetadata(for: url)
+        guard metadata.containerIdentifier == Self.identifier, peer != account,
+              metadata.ownerIdentity.userRecordID?.recordName == peer,
+              metadata.participantPermission == .readOnly,
+              metadata.share.publicPermission == .none,
+              let root = metadata.hierarchicalRootRecordID,
+              let id = UUID(uuidString: String(root.zoneID.zoneName.suffix(36))),
+              pair == nil || id == pair else { throw LinkFailure.invitation }
+        let link = LinkIdentity(pair: id, role: role, account: account, peer: peer)
+        guard root.recordName == "FamilyLink", root.zoneID.zoneName == link.zone(outgoing: false).zoneName else {
+            throw LinkFailure.invitation
+        }
+        if metadata.participantStatus != .accepted { _ = try await container.accept(metadata) }
+        _ = try await read(link)
+        return link
+    }
+
+    func read(_ link: LinkIdentity) async throws -> CKRecord {
+        let record = try await incoming.record(for: link.root(outgoing: false))
+        guard record.recordType == "FamilyLink", let reference = record.share,
+              let share = try await incoming.record(for: reference.recordID) as? CKShare,
+              share.owner.userIdentity.userRecordID?.recordName == link.peer,
+              share.currentUserParticipant?.permission == .readOnly, share.publicPermission == .none,
+              record.creatorUserRecordID?.recordName == link.peer,
+              record.lastModifiedUserRecordID?.recordName == link.peer else { throw LinkFailure.invitation }
+        return record
+    }
+
+    func send(_ link: LinkIdentity, payload: Data, check: (Data?) throws -> Bool) async throws {
+        let root = try await mine.record(for: link.root(outgoing: true))
+        guard let reference = root.share,
+              let share = try await mine.record(for: reference.recordID) as? CKShare,
+              share.publicPermission == .none else { throw LinkFailure.invitation }
+        let others = share.participants.filter { $0.role != .owner }
+        guard others.count == 1, let participant = others.first,
+              participant.userIdentity.userRecordID?.recordName == link.peer,
+              participant.permission == .readOnly else { throw LinkFailure.invitation }
+        guard try check(root["payload"] as? Data) else { return }
+        root["payload"] = payload as CKRecordValue
+        _ = try await mine.save(root)
+    }
+
+    func subscribe() async throws {
+        UIApplication.shared.registerForRemoteNotifications()
+        let subscription = CKDatabaseSubscription(subscriptionID: "family-link-incoming-v1")
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        _ = try await incoming.save(subscription)
+    }
+
+    func revoke(_ link: LinkIdentity) async throws {
+        do { _ = try await mine.deleteRecordZone(withID: link.zone(outgoing: true)) }
+        catch let error as CKError where error.code == .zoneNotFound || error.code == .unknownItem { return }
+    }
+}

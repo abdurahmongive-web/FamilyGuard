@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/familyguard-simulator
+      - test/familyguard-cloud-link
 
 jobs:
   simulator:
@@ -13,6 +14,11 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Test family link delivery
+        run: |
+          swiftc FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/check-link"
+          "$RUNNER_TEMP/check-link"
 
       - name: Install XcodeGen
         run: brew install xcodegen

@@ -16,6 +16,15 @@ targets:
   FamilyGuard:
     type: application
     platform: iOS
+    info:
+      path: Generated/FamilyGuard-Info.plist
+      properties:
+        UIBackgroundModes: [remote-notification, fetch]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        CFBundleDisplayName: FamilyGuard
+        NSFaceIDUsageDescription: "FamilyGuard uses Face ID to protect Guardian settings."
     sources:
       - path: FamilyGuard
     dependencies:
@@ -35,7 +44,7 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: "FamilyGuard uses Face ID to protect Guardian settings and prevent unauthorized access."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: NO
         CURRENT_PROJECT_VERSION: "1"
         MARKETING_VERSION: "1.0"
 
@@ -86,4 +95,3 @@ targets:
         INFOPLIST_FILE: DeviceActivityReportExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: DeviceActivityReportExtension/DeviceActivityReportExtension.entitlements
-

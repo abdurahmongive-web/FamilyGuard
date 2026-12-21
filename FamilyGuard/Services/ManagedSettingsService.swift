@@ -99,6 +99,18 @@ public final class ManagedSettingsService: ObservableObject {
         }
     }
 
+    // Do not lift a limit unless iOS accepted a background expiration monitor.
+    func scheduleRemoteBonus(until end: Date) throws {
+        let calendar = Calendar.current
+        let start = min(Date(), end.addingTimeInterval(-16 * 60))
+        let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        let schedule = DeviceActivitySchedule(intervalStart: calendar.dateComponents(fields, from: start),
+                                              intervalEnd: calendar.dateComponents(fields, from: end),
+                                              repeats: false)
+        try DeviceActivityCenter().startMonitoring(.bonusExpiration, during: schedule)
+        scheduledBonusMonitorExpiration = end
+    }
+
     private func scheduleBonusExpirationMonitoringIfNeeded(from startDate: Date, until expireDate: Date) {
         guard AppGroupStorage.shared.isAppGroupAvailable else { return }
         let remaining = expireDate.timeIntervalSince(startDate)
