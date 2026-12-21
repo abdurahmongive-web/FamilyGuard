@@ -6,7 +6,8 @@ import subprocess
 import time
 
 def run(*args):
-    return subprocess.check_output(args, text=True).strip()
+    print("Running", " ".join(args[:4]), flush=True)
+    return subprocess.check_output(args, text=True, timeout=180).strip()
 
 def sim(*args):
     return run("xcrun", "simctl", *args)
@@ -33,6 +34,7 @@ try:
         sim("launch", udid, "com.familyguard.FamilyGuard", "--simulate-" + role)
     parent, child = docs
     deadline = time.time() + 60
+    print("Both apps launched; relaying commands", flush=True)
     while time.time() < deadline:
         command = parent / "link-command.json"
         if command.exists():
@@ -57,5 +59,5 @@ try:
     print("PASS: parent command delivered to child and matching receipt returned")
 finally:
     for udid in ids:
-        subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False)
-        subprocess.run(["xcrun", "simctl", "delete", udid], check=False)
+        subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, timeout=30)
+        subprocess.run(["xcrun", "simctl", "delete", udid], check=False, timeout=30)
