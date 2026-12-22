@@ -35,7 +35,7 @@ struct LinkReceipt: Codable, Equatable {
     // A reply may be delayed or repeated. It can describe only the latest
     // policy that this guardian actually sent to this child.
     func accepts(for expectedPair: UUID, sent: LinkStamp?, after current: LinkReceipt?) throws -> Bool {
-        guard pair == expectedPair, stamp?.pair == expectedPair else { throw LinkFailure.conflict }
+        guard pair == expectedPair, stamp == nil || stamp?.pair == expectedPair else { throw LinkFailure.conflict }
         guard stamp == sent else {
             if let stamp, let sent, stamp.revision < sent.revision { return false }
             if stamp == nil && sent != nil { return false }
