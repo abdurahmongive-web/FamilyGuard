@@ -79,14 +79,19 @@ FileHandle.standardError.write(Data("fault-stage-3\n".utf8))
 let current = LinkReceipt(pair: pair, stamp: next, result: .installed)
 let stale = LinkReceipt(pair: pair, stamp: first.stamp, result: .installed)
 let acceptsStale = try stale.accepts(for: pair, sent: next, after: current)
+FileHandle.standardError.write(Data("fault-stage-3a\n".utf8))
 let acceptsCurrent = try current.accepts(for: pair, sent: next, after: stale)
+FileHandle.standardError.write(Data("fault-stage-3b\n".utf8))
 precondition(!acceptsStale && acceptsCurrent)
 mustReject { _ = try LinkReceipt(pair: UUID(), stamp: next, result: .installed).accepts(for: pair, sent: next, after: current) }
 mustReject { _ = try LinkReceipt(pair: pair, stamp: unexpected.stamp, result: .installed).accepts(for: pair, sent: next, after: current) }
+FileHandle.standardError.write(Data("fault-stage-3c\n".utf8))
 let acceptsEmpty = try LinkReceipt(pair: pair, stamp: nil, result: .ready).accepts(for: pair, sent: next, after: current)
+FileHandle.standardError.write(Data("fault-stage-3d\n".utf8))
 precondition(!acceptsEmpty)
 let lateFailure = LinkReceipt(pair: pair, stamp: next, result: .failed)
 let acceptsFailure = try lateFailure.accepts(for: pair, sent: next, after: current)
+FileHandle.standardError.write(Data("fault-stage-3e\n".utf8))
 precondition(!acceptsFailure)
 
 // A duplicate stamp with changed contents cannot change an installed rule.
