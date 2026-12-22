@@ -39,30 +39,51 @@ try:
         docs.append(container / "Documents")
         sim("launch", udid, "com.familyguard.FamilyGuard", "--simulate-" + role)
     parent, child = docs
-    deadline = time.time() + 60
-    print("Both apps launched; relaying commands", flush=True)
-    while time.time() < deadline:
-        command = parent / "link-command.json"
-        if command.exists():
-            shutil.copyfile(command, child / "link-command.json")
-            reply = child / "link-receipt.json"
-            if reply.exists():
-                response = json.loads(reply.read_bytes())
-                sent = json.loads(command.read_bytes())
-                if response.get("stamp") == sent["stamp"] and response.get("result") == "installed":
-                    shutil.copyfile(reply, parent / "link-receipt.json")
+    results = []
+    def atomic(path, data):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request"), 1):
+        atomic(parent / "scenario.json", json.dumps(step).encode())
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            try:
+                sent = json.loads((parent / "link-command.json").read_bytes())
+                if sent["stamp"]["revision"] == step:
                     break
-        time.sleep(1)
-    else:
-        raise RuntimeError("No matching child receipt")
+            except (FileNotFoundError, ValueError):
+                pass
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("Parent did not send " + action)
+        command = (parent / "link-command.json").read_bytes()
+        if action == "block":
+            # Simulate loss of connectivity: no delivery or matching receipt.
+            time.sleep(3)
+            old = json.loads((child / "link-receipt.json").read_bytes())
+            assert old["stamp"] != sent["stamp"]
+        while time.time() < deadline:
+            atomic(child / "link-command.json", command)
+            try:
+                response = json.loads((child / "link-receipt.json").read_bytes())
+                if response["stamp"] == sent["stamp"] and response["result"] == "installed":
+                    atomic(parent / "link-receipt.json", json.dumps(response).encode())
+                    break
+            except (FileNotFoundError, ValueError):
+                pass
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("No matching receipt for " + action)
+        if action == "request":
+            assert response.get("request") is not None
+        results.append({"action": action, "stamp": sent["stamp"], "receipt": response})
+        print("PASS", action, flush=True)
     time.sleep(3)
     for udid, role in zip(ids, ("parent", "child")):
         sim("io", udid, "screenshot", str(temp / (role + ".png")))
-    (temp / "result.json").write_text(json.dumps({
-        "mode": "simulated file transport", "limit_minutes": 30,
-        "sent": sent["stamp"], "receipt": response
-    }, indent=2))
-    print("PASS: parent command delivered to child and matching receipt returned")
+    (temp / "result.json").write_text(json.dumps({"mode": "simulated file transport", "scenarios": results}, indent=2))
+    print("All six simulated scenarios passed")
 finally:
     for udid in ids:
         for action in ("shutdown", "delete"):
@@ -70,3 +91,4 @@ finally:
                 subprocess.run(["xcrun", "simctl", action, udid], check=False, timeout=90)
             except subprocess.TimeoutExpired:
                 print("Cleanup timed out:", action, udid, flush=True)
+
