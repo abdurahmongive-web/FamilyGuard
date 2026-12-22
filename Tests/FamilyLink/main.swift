@@ -58,6 +58,7 @@ print("Passed: queue, replay, isolation, stale receipts, authorization, retry, r
 
 // Network loss after a server commit. The persisted outbox must recognize
 // the committed bytes and avoid a second write.
+FileHandle.standardError.write(Data("fault-stage-1\n".utf8))
 var lostReply = LinkOutbox()
 try lostReply.enqueue(pair: pair, rules: Data([8]), disconnect: false, request: nil)
 let committed = lostReply.pending!
@@ -67,12 +68,14 @@ precondition(!alreadyCommitted)
 mustReject { _ = try lostReply.needsWrite(over: LinkEnvelope(stamp: committed.stamp, rules: Data([9]), disconnect: false, handledRequest: nil)) }
 
 // A different writer advanced the server while this device was offline.
+FileHandle.standardError.write(Data("fault-stage-2\n".utf8))
 var raced = LinkOutbox(previous: first.stamp)
 try raced.enqueue(pair: pair, rules: Data([3]), disconnect: false, request: nil)
 let unexpected = LinkEnvelope(stamp: LinkStamp(pair: pair, revision: 2, change: UUID()), rules: Data([4]), disconnect: false, handledRequest: nil)
 mustReject { _ = try raced.needsWrite(over: unexpected) }
 
 // A delayed answer must not replace the acknowledgement for a newer policy.
+FileHandle.standardError.write(Data("fault-stage-3\n".utf8))
 let current = LinkReceipt(pair: pair, stamp: next, result: .installed)
 let stale = LinkReceipt(pair: pair, stamp: first.stamp, result: .installed)
 let acceptsStale = try stale.accepts(for: pair, sent: next, after: current)
@@ -87,6 +90,7 @@ let acceptsFailure = try lateFailure.accepts(for: pair, sent: next, after: curre
 precondition(!acceptsFailure)
 
 // A duplicate stamp with changed contents cannot change an installed rule.
+FileHandle.standardError.write(Data("fault-stage-4\n".utf8))
 var guardedReceipt = LinkReceipt(pair: pair, stamp: first.stamp, result: .installed)
 var guardedInstall: LinkStamp? = first.stamp
 let altered = LinkEnvelope(stamp: first.stamp, rules: Data([99]), disconnect: false, handledRequest: nil)
@@ -94,6 +98,7 @@ mustReject { try guardedReceipt.receive(altered, installed: &guardedInstall, aut
 precondition(guardedInstall == first.stamp)
 
 // A release acknowledgement cannot be rolled back by a delayed reply.
+FileHandle.standardError.write(Data("fault-stage-5\n".utf8))
 let released = LinkReceipt(pair: pair, stamp: release.stamp, result: .released)
 let oldStatus = LinkReceipt(pair: pair, stamp: release.stamp, result: .installed)
 let acceptsOldStatus = try oldStatus.accepts(for: pair, sent: release.stamp, after: released)
