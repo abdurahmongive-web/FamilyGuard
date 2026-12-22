@@ -1,0 +1,21 @@
+name: FamilyGuard link fault tests
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/familyguard-link-faults
+jobs:
+  protocol:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check conflict and recovery handling
+        run: |
+          swiftc FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/link-tests"
+          "$RUNNER_TEMP/link-tests"
+      - name: Compile app for iPhone without signing
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/FamilyGuardDevice" CODE_SIGNING_ALLOWED=NO

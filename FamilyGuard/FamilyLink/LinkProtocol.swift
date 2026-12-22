@@ -31,9 +31,28 @@ struct LinkReceipt: Codable, Equatable {
     func confirms(_ policy: LinkStamp) -> Bool {
         pair == policy.pair && stamp == policy && result == .installed
     }
+
+    // A reply may be delayed or repeated. It can describe only the latest
+    // policy that this guardian actually sent to this child.
+    func accepts(for expectedPair: UUID, sent: LinkStamp?, after current: LinkReceipt?) throws -> Bool {
+        guard pair == expectedPair, stamp?.pair == expectedPair else { throw LinkFailure.conflict }
+        guard stamp == sent else {
+            if let stamp, let sent, stamp.revision < sent.revision { return false }
+            if stamp == nil && sent != nil { return false }
+            throw LinkFailure.conflict
+        }
+        guard let current else { return true }
+        guard current.pair == pair else { throw LinkFailure.conflict }
+        if current.stamp == stamp &&
+            ((current.result == .released && result != .released) ||
+             (current.result == .installed && (result == .failed || result == .permissionRequired))) {
+            return false
+        }
+        return true
+    }
 }
 
-struct LinkEnvelope: Codable {
+struct LinkEnvelope: Codable, Equatable {
     let stamp: LinkStamp
     let rules: Data
     let disconnect: Bool
@@ -44,7 +63,11 @@ struct LinkEnvelope: Codable {
 // older policy after seeing a newer one, even if the new installation failed.
 extension LinkReceipt {
     mutating func receive(_ message: LinkEnvelope, installed: inout LinkStamp?,
-                          authorized: Bool, apply: () throws -> Void) throws {
+                          authorized: Bool, previous: LinkEnvelope? = nil,
+                          apply: () throws -> Void) throws {
+        if let previous, previous.stamp == message.stamp && previous != message {
+            throw LinkFailure.conflict
+        }
         let fresh = try message.stamp.delivery(for: pair, after: installed)
         if let seen = stamp { _ = try message.stamp.delivery(for: pair, after: seen) }
         if result == .released && message.stamp != stamp { throw LinkFailure.conflict }

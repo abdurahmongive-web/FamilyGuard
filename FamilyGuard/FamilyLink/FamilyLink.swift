@@ -11,6 +11,7 @@ struct LinkState: Codable {
     var receipt: LinkReceipt
     var dirty = false
     var installed: LinkStamp?
+    var lastReceived: LinkEnvelope?
 
     init(_ link: LinkIdentity) {
         identity = link
@@ -179,9 +180,10 @@ final class FamilyLink: ObservableObject {
         if link.role == .parent {
             if let data {
                 let receipt = try JSONDecoder().decode(LinkReceipt.self, from: data)
-                guard receipt.pair == link.pair else { throw LinkFailure.conflict }
-                value.receipt = receipt
-                try save(value)
+                if try receipt.accepts(for: link.pair, sent: value.lastSent?.stamp, after: value.receipt) {
+                    value.receipt = receipt
+                    try save(value)
+                }
             }
             if let next = value.outbox.pending {
                 try await cloud.send(link, payload: JSONEncoder().encode(next)) { data in
@@ -212,10 +214,12 @@ final class FamilyLink: ObservableObject {
         let previous = value.receipt
         guard previous.pair == value.identity.pair else { throw LinkFailure.conflict }
         try value.receipt.receive(message, installed: &value.installed,
-                                  authorized: AuthorizationCenter.shared.authorizationStatus == .approved) {
+                                  authorized: AuthorizationCenter.shared.authorizationStatus == .approved,
+                                  previous: value.lastReceived) {
             let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
             try (message.disconnect ? RemoteRules() : rules).install()
         }
+        value.lastReceived = message
         value.connected = true
         value.invitation = nil
         value.dirty = value.dirty || previous != value.receipt
