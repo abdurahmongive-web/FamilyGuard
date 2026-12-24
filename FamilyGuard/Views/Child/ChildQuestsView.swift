@@ -8,12 +8,27 @@
 import SwiftUI
 
 public struct ChildQuestsView: View {
+    @ObservedObject private var family = FamilyLink.shared
+    @ObservedObject private var language = LocalizationManager.shared
+
+    public init() {}
+
+    public var body: some View {
+        if family.blocked {
+            Text(language.tr("Не удалось загрузить связь с опекуном.", "Could not load the guardian connection."))
+        } else if let child = family.archive.entries.first, child.identity.role == .child {
+            LinkedQuestsView(link: family.device(for: nil), pair: child.identity.pair, role: .child, name: nil)
+        } else {
+            LocalChildQuestsView()
+        }
+    }
+}
+
+private struct LocalChildQuestsView: View {
     @ObservedObject private var rewardService = ChoreRewardService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
-    public init() {}
-    
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 

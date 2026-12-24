@@ -240,6 +240,34 @@ final class DeviceLink: ObservableObject, Identifiable {
         } catch { failure = (error as? LinkFailure) ?? .invalidRules }
     }
 
+    // Persist both sides of a decision (history and deadline) in one archive
+    // write before attempting any network operation.
+    @discardableResult
+    func changeQuest(_ action: QuestAction, from displayed: LinkState) async -> Bool {
+        guard !working, family.current(self), var value = state,
+              AppGroupStorage.shared.loadUserRole() == value.identity.role.rawValue else { return false }
+        do {
+            var policy: RemoteRules?
+            if case .decide(_, .approved) = action {
+                guard value.identity.role == .parent, let data = value.lastSent?.rules else { throw LinkFailure.conflict }
+                policy = try JSONDecoder().decode(RemoteRules.self, from: data)
+            }
+            let currentBonus = policy?.bonusUntil
+            try value.changeQuest(action, from: displayed, now: Date(), currentBonus: currentBonus) { end in
+                guard var updated = policy else { throw LinkFailure.invalidRules }
+                updated.bonusUntil = end
+                try updated.validate()
+                return try JSONEncoder().encode(updated)
+            }
+            try save(value)
+            await refresh()
+            return true
+        } catch {
+            failure = (error as? LinkFailure) ?? .invalidRules
+            return false
+        }
+    }
+
     func ask(pair: UUID) async {
         guard !working, family.current(self), var value = state, value.identity.pair == pair, value.connected, value.identity.role == .child,
               value.receipt.request == nil, value.receipt.result != .released else { return }

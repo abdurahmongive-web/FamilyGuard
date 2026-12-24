@@ -17,6 +17,13 @@ public struct ParentRewardsDashboardView: View {
         ScrollView {
             VStack(spacing: 20) {
                 
+                Text(localizationManager.tr(
+                    "Только на этом iPhone. Для отправки задания откройте «iPhone ребёнка», выберите профиль и нажмите «Задания и награды».",
+                    "This iPhone only. To send a quest, open Child’s iPhone, select a profile and tap Quests and rewards."
+                ))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
                 // Кнопка создания нового кастомного задания
                 Button(action: { showCreateSheet = true }) {
                     HStack {

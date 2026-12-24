@@ -1,7 +1,7 @@
 import Foundation
 
 enum LinkFailure: Error {
-    case account, invitation, duplicatePeer, authorization, conflict, invalidRules, monitoring, storage, unavailable
+    case account, invitation, duplicatePeer, rewardLimit, authorization, conflict, invalidRules, monitoring, storage, unavailable
 }
 
 // A pair has exactly two independent, owner-written streams. A receipt is
@@ -29,6 +29,17 @@ struct LinkReceipt: Codable, Equatable {
     var request: UUID?
     // Ordered independently of the policy revision. Missing on v1 devices.
     var sequence: Int?
+    // nil means a client that has not yet announced quest support.
+    var submittedQuests: [UUID]?
+
+    mutating func submit(_ id: UUID, for message: LinkEnvelope) throws {
+        guard confirms(message.stamp), !message.disconnect,
+              let board = message.quests, board.pair == pair, board.openIDs.contains(id),
+              let ids = submittedQuests, !ids.contains(id), ids.count < QuestBoard.activeLimit
+        else { throw LinkFailure.conflict }
+        try advance()
+        submittedQuests = ids + [id]
+    }
 
     private mutating func advance() throws {
         let current = sequence ?? 0
@@ -95,6 +106,7 @@ struct LinkEnvelope: Codable, Equatable {
     let rules: Data
     let disconnect: Bool
     let handledRequest: UUID?
+    var quests: QuestBoard?
 }
 
 // The receiver can retry a failed installation, but it must never apply an
@@ -106,6 +118,7 @@ extension LinkReceipt {
         if let previous, previous.stamp == message.stamp && previous != message {
             throw LinkFailure.conflict
         }
+        try message.quests?.validate(for: pair)
         let fresh = try message.stamp.delivery(for: pair, after: installed)
         if let seen = stamp { _ = try message.stamp.delivery(for: pair, after: seen) }
         if result == .released {
@@ -131,6 +144,12 @@ extension LinkReceipt {
             } catch LinkFailure.authorization { result = .permissionRequired }
             catch { result = .failed }
         }
+        if result == .installed {
+            let open = message.quests?.openIDs ?? []
+            submittedQuests = (submittedQuests ?? []).filter { open.contains($0) }
+        } else if result == .released {
+            submittedQuests = nil
+        }
         if self != before { try advance() }
     }
 }
@@ -141,18 +160,18 @@ struct LinkOutbox: Codable, Equatable {
     var previous: LinkStamp?
     var pending: LinkEnvelope?
 
-    mutating func enqueue(pair: UUID, rules: Data, disconnect: Bool, request: UUID?) throws {
+    mutating func enqueue(pair: UUID, rules: Data, disconnect: Bool, request: UUID?, quests: QuestBoard? = nil) throws {
+        try quests?.validate(for: pair)
         guard pending == nil, previous == nil || previous?.pair == pair,
               (previous?.revision ?? 0) < Int.max else { throw LinkFailure.conflict }
         let stamp = LinkStamp(pair: pair, revision: (previous?.revision ?? 0) + 1, change: UUID())
-        pending = LinkEnvelope(stamp: stamp, rules: rules, disconnect: disconnect, handledRequest: request)
+        pending = LinkEnvelope(stamp: stamp, rules: rules, disconnect: disconnect, handledRequest: request, quests: disconnect ? nil : quests)
     }
 
     func needsWrite(over server: LinkEnvelope?) throws -> Bool {
         guard let pending else { return false }
         if let server, server.stamp == pending.stamp {
-            guard server.rules == pending.rules, server.disconnect == pending.disconnect,
-                  server.handledRequest == pending.handledRequest else { throw LinkFailure.conflict }
+            guard server == pending else { throw LinkFailure.conflict }
             return false
         }
         guard server?.stamp == previous else { throw LinkFailure.conflict }

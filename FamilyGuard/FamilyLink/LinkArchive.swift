@@ -29,6 +29,51 @@ struct LinkState: Codable, Equatable {
     var code: String { invitation?.dataRepresentation.base64EncodedString() ?? "" }
     var latest: LinkEnvelope? { outbox.pending ?? lastSent }
 
+    var questMessage: LinkEnvelope? { identity.role == .parent ? latest : lastReceived }
+
+    var canChangeQuests: Bool {
+        guard connected, let message = questMessage, !message.disconnect,
+              receipt.confirms(message.stamp), receipt.submittedQuests != nil,
+              message.stamp.pair == identity.pair else { return false }
+        return identity.role == .parent ? (profileID != nil && outbox.pending == nil) : installed == message.stamp
+    }
+
+    var submitted: Set<UUID> {
+        guard let message = questMessage, receipt.confirms(message.stamp), let quests = message.quests
+        else { return [] }
+        return quests.openIDs.intersection(receipt.submittedQuests ?? [])
+    }
+
+    // Transform only the bonus field in the previously sent policy. Callers
+    // cannot supply new restrictions or choose a reward when reviewing a task.
+    mutating func changeQuest(_ action: QuestAction, from displayed: LinkState, now: Date,
+                              currentBonus: Date?, encodeBonus: (Date) throws -> Data) throws {
+        guard canChangeQuests, identity == displayed.identity, profileID == displayed.profileID,
+              let message = questMessage, displayed.questMessage == message else { throw LinkFailure.conflict }
+        if case .submit(let id) = action {
+            guard identity.role == .child else { throw LinkFailure.conflict }
+            try receipt.submit(id, for: message)
+            dirty = true
+            return
+        }
+        guard identity.role == .parent else { throw LinkFailure.conflict }
+        var board = message.quests ?? QuestBoard(pair: identity.pair)
+        var payload = message.rules
+        switch action {
+        case .create(let title, let minutes):
+            try board.create(title: title, minutes: minutes, now: now)
+        case .decide(let id, let decision):
+            guard submitted.contains(id) == displayed.submitted.contains(id) else { throw LinkFailure.conflict }
+            let deadline = try board.decide(id: id, decision: decision, submitted: submitted,
+                                            currentBonus: currentBonus, now: now)
+            if decision == .approved, let deadline { payload = try encodeBonus(deadline) }
+        case .submit: throw LinkFailure.conflict
+        }
+        guard payload.count < 500_000 else { throw LinkFailure.invalidRules }
+        try outbox.enqueue(pair: identity.pair, rules: payload, disconnect: false,
+                           request: message.handledRequest, quests: board)
+    }
+
     // Capture the recipient and the displayed request before leaving the editor.
     mutating func queue(_ payload: Data, from displayed: LinkState, disconnect: Bool, answer: Bool) throws {
         guard identity.role == .parent, connected, identity == displayed.identity,
@@ -37,7 +82,7 @@ struct LinkState: Codable, Equatable {
               !answer || (receipt.request != nil && receipt.request == displayed.receipt.request &&
                           receipt.request != lastSent?.handledRequest) else { throw LinkFailure.conflict }
         try outbox.enqueue(pair: identity.pair, rules: payload, disconnect: disconnect,
-                           request: answer ? receipt.request : lastSent?.handledRequest)
+                           request: answer ? receipt.request : lastSent?.handledRequest, quests: lastSent?.quests)
     }
 }
 
@@ -75,6 +120,9 @@ struct LinkArchive: Codable {
         var peers = Set<String>()
         for value in entries {
             let id = value.identity
+            try value.lastReceived?.quests?.validate(for: id.pair)
+            try value.lastSent?.quests?.validate(for: id.pair)
+            try value.outbox.pending?.quests?.validate(for: id.pair)
             let stamps = [value.installed, value.receipt.stamp, value.lastReceived?.stamp,
                           value.outbox.previous, value.outbox.pending?.stamp, value.lastSent?.stamp]
             guard id.account == first.account, id.role == first.role, id.account != id.peer,

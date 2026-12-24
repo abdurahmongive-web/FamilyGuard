@@ -79,8 +79,8 @@ private struct GuardianToolsView: View {
                 } label: {
                     Label(language.tr("Задания и награды", "Quests and rewards"), systemImage: "trophy")
                 }
-                Text(language.tr("Эти разделы используют данные этого iPhone. Статистика и задания детского iPhone здесь пока не появляются.",
-                                 "These sections use data on this iPhone. Child iPhone statistics and quests do not appear here yet."))
+                Text(language.tr("Здесь показаны данные этого iPhone. Для удалённых заданий откройте «iPhone ребёнка» и выберите профиль.",
+                                 "These sections use this iPhone’s data. For remote quests, open Child’s iPhone and select a profile."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -198,6 +198,9 @@ private struct DeviceRow: View {
             if let state = link.state {
                 Text("ID · " + String(state.identity.pair.uuidString.prefix(8)) + " · " + status(state))
                     .foregroundStyle(.secondary)
+                if !state.submitted.isEmpty {
+                    Label(tr("Заданий на проверке — ", "Quests to review — ") + String(state.submitted.count), systemImage: "checklist")
+                }
                 if state.receipt.request != nil && state.receipt.request != state.latest?.handledRequest &&
                     state.latest?.disconnect != true {
                     Label(tr("Просит ещё 30 минут", "Requests 30 more minutes"), systemImage: "clock")
@@ -243,6 +246,14 @@ private struct DeviceForm: View {
                     invitation(state)
                 } else if role == .parent {
                     if state.latest?.disconnect != true {
+                        Section {
+                            NavigationLink {
+                                LinkedQuestsView(link: link, pair: state.identity.pair, role: .parent, name: name)
+                            } label: {
+                                Label(tr("Задания и награды", "Quests and rewards"), systemImage: "trophy")
+                                    .badge(state.submitted.count)
+                            }
+                        }
                         RemoteEditor(state: state, link: link, name: name ?? "")
                             .id([state.identity.pair, state.latest?.stamp.change, state.receipt.request])
                     }
@@ -384,6 +395,7 @@ private struct DeviceForm: View {
     private func message(_ error: LinkFailure) -> String {
         switch error {
         case .account: return tr("Войдите в исходную учётную запись iCloud.", "Sign in to the original iCloud account.")
+        case .rewardLimit: return tr("Суммарная пауза не может превышать 24 часа.", "The total pause cannot exceed 24 hours.")
         case .duplicatePeer: return tr("Эта учётная запись iCloud уже связана с другим профилем.", "This iCloud account is already linked to another profile.")
         case .invitation: return tr("Проверьте код, адрес iCloud и доступ к приглашению.", "Check the code, iCloud email and invitation access.")
         case .authorization: return tr("Проверьте роль и разрешение Screen Time.", "Check role and Screen Time access.")

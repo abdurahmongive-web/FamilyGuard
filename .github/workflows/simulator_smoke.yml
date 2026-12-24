@@ -17,7 +17,7 @@ jobs:
 
       - name: Test family link delivery
         run: |
-          swiftc FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/check-link"
+          swiftc FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/check-link"
           "$RUNNER_TEMP/check-link"
 
       - name: Install XcodeGen
