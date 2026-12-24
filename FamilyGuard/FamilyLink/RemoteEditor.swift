@@ -45,6 +45,9 @@ struct RemoteEditor: View {
 
     private var controls: some View {
         Section(tr("Изменения для ребёнка", "Changes for child")) {
+            Text(tr("Правила отправляются на привязанный iPhone ребёнка после нажатия «Отправить правила».",
+                    "Rules go to the linked child’s iPhone after you tap Send rules."))
+                .font(.caption).foregroundStyle(.secondary)
             Button(tr("Выбрать и заблокировать приложения", "Select apps to block")) { picker = true }
                 .familyActivityPicker(isPresented: $picker, selection: $selection)
                 .onChange(of: picker) { visible in

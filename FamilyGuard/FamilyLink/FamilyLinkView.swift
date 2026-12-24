@@ -3,19 +3,93 @@ import FamilyControls
 
 struct GuardianHome: View {
     @AppStorage("guardianRemoteMode") private var remote = false
+    @State private var selection: Destination = .local
     @ObservedObject private var link = FamilyLink.shared
+    @ObservedObject private var language = LocalizationManager.shared
+
+    private enum Destination: Hashable {
+        case local, child, tools
+    }
+
     var body: some View {
-        if remote || link.state != nil {
-            NavigationStack { FamilyLinkView(role: .parent) }
-        } else {
+        TabView(selection: $selection) {
             ParentDashboardView()
+                .tabItem {
+                    Label(language.tr("Этот iPhone", "This iPhone"), systemImage: "iphone")
+                }
+                .tag(Destination.local)
+
+            NavigationStack {
+                FamilyLinkView(role: .parent)
+            }
+            .tabItem {
+                Label(language.tr("iPhone ребёнка", "Child’s iPhone"), systemImage: "link")
+            }
+            .tag(Destination.child)
+
+            NavigationStack {
+                GuardianToolsView()
+            }
+            .tabItem {
+                Label(language.tr("Разделы", "Sections"), systemImage: "square.grid.2x2")
+            }
+            .tag(Destination.tools)
         }
+        .onAppear { selection = remote || link.state != nil ? .child : .local }
+        .onChange(of: selection) { target in
+            if target == .local { remote = false }
+            if target == .child { remote = true }
+        }
+    }
+}
+
+private struct GuardianToolsView: View {
+    @ObservedObject private var language = LocalizationManager.shared
+
+    var body: some View {
+        List {
+            Section(language.tr("Семья и аккаунт", "Family and account")) {
+                NavigationLink {
+                    ChildProfilesView()
+                } label: {
+                    Label(language.tr("Профили детей", "Child profiles"), systemImage: "person.2")
+                }
+                Text(language.tr("Профили пока не привязаны к отдельным iPhone.",
+                                 "Profiles are not yet linked to separate iPhones."))
+                    .font(.caption).foregroundStyle(.secondary)
+                NavigationLink {
+                    OptionalFeaturesSettingsView()
+                } label: {
+                    Label(language.tr("Безопасность и опции", "Security and options"), systemImage: "lock.shield")
+                }
+                NavigationLink {
+                    PaywallView()
+                } label: {
+                    Label(language.tr("Подписка Pro", "Pro subscription"), systemImage: "star")
+                }
+            }
+            Section(language.tr("Данные этого iPhone", "Data on this iPhone")) {
+                NavigationLink {
+                    StatisticsView()
+                } label: {
+                    Label(language.tr("Статистика и правила", "Statistics and rules"), systemImage: "chart.bar")
+                }
+                NavigationLink {
+                    ParentRewardsDashboardView()
+                } label: {
+                    Label(language.tr("Задания и награды", "Quests and rewards"), systemImage: "trophy")
+                }
+                Text(language.tr("Эти разделы используют данные этого iPhone. Статистика и задания детского iPhone здесь пока не появляются.",
+                                 "These sections use data on this iPhone. Child iPhone statistics and quests do not appear here yet."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(language.tr("Разделы опекуна", "Guardian sections"))
     }
 }
 
 struct FamilyLinkView: View {
     let role: UserRole
-    @EnvironmentObject private var appState: AppState
     @ObservedObject private var link = FamilyLink.shared
     @ObservedObject private var language = LocalizationManager.shared
     @State private var email = ""
@@ -94,12 +168,6 @@ struct FamilyLinkView: View {
                 else { confirmJoin = true }
             }
             .disabled(!email.contains("@") || (role == .child && code.isEmpty))
-            if role == .parent {
-                Button(tr("Настроить этот iPhone", "Set up this iPhone")) {
-                    UserDefaults.standard.set(false, forKey: "guardianRemoteMode")
-                    appState.selectRole(.parent)
-                }
-            }
         }
     }
 
