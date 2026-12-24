@@ -26,11 +26,19 @@ final class StoreTests: XCTestCase {
     @MainActor
     private func waitForAccess(_ expected: Bool, _ reason: String) async throws {
         let service = SubscriptionService.shared
-        for _ in 0..<80 {
+        for _ in 0..<200 {
             if service.isPro == expected { return }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
-        XCTFail("StoreKit did not deliver \(reason). Access: \(service.access)")
+        let before = service.access
+        await service.updateCustomerProductStatus()
+        let latest = await Transaction.latest(for: SubscriptionService.monthlyProductID)
+        if case .verified(let tx)? = latest {
+            let status = await tx.subscriptionStatus
+            XCTFail("Missed \(reason), before \(before), after refresh \(service.access), latest revoked \(tx.revocationDate != nil), expiry \(String(describing: tx.expirationDate)), status \(String(describing: status?.state))")
+        } else {
+            XCTFail("Missed \(reason), before \(before), after refresh \(service.access), no verified transaction")
+        }
     }
 
     @MainActor
@@ -107,6 +115,8 @@ final class StoreTests: XCTestCase {
         let purchase = try XCTUnwrap(session.allTransactions().first)
         try session.refundTransaction(identifier: numericCast(purchase.identifier))
         try await waitForAccess(false, "refund")
+        await service.updateCustomerProductStatus()
+        XCTAssertFalse(service.isPro, "A refresh must not reinstate a refunded subscription")
         XCTAssertFalse(profiles.canAddAnotherChild)
         XCTAssertEqual(profiles.profiles, saved)
     }

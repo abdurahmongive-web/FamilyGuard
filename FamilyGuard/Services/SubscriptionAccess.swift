@@ -80,3 +80,25 @@ final class SubscriptionRefresh {
         await task.value
     }
 }
+
+// A verified revocation or expiration may arrive before the entitlement
+// enumeration catches up. Never apply that old snapshot to the same grant.
+// A renewal or a separate Family Sharing grant has its own transaction ID.
+struct SubscriptionChanges {
+    private var inactive: [UInt64: Date] = [:]
+
+    mutating func invalidate(_ id: UInt64, signedAt: Date) {
+        inactive[id] = max(inactive[id] ?? .distantPast, signedAt)
+    }
+
+    mutating func confirm(_ id: UInt64, signedAt: Date) {
+        if let last = inactive[id], signedAt > last { inactive[id] = nil }
+    }
+
+    func filter(_ records: [SubscriptionRecord]) -> [SubscriptionRecord] {
+        records.filter { record in
+            guard let id = record.transactionID else { return true }
+            return inactive[id] == nil
+        }
+    }
+}

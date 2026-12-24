@@ -40,6 +40,19 @@ for other in [record(verified: false), record(revoked: true), record(end: expire
     precondition(access([other, record()]) == active && access([record(), other]) == active)
 }
 
+var changes = SubscriptionChanges()
+var previousGrant = record()
+previousGrant.transactionID = 100
+var separateGrant = record()
+separateGrant.transactionID = 101
+changes.invalidate(100, signedAt: now)
+precondition(access(changes.filter([previousGrant])) == .free)
+precondition(access(changes.filter([previousGrant, separateGrant])) == active)
+changes.confirm(100, signedAt: expired)
+precondition(access(changes.filter([previousGrant])) == .free)
+changes.confirm(100, signedAt: later)
+precondition(access(changes.filter([previousGrant])) == active)
+
 // Freeze the first read while a refund arrives. No observer may receive
 // the stale active result, including the first caller awaiting completion.
 @MainActor

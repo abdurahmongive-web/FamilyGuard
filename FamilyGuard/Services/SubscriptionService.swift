@@ -28,6 +28,8 @@ public final class SubscriptionService: ObservableObject {
 
     private let refresh = SubscriptionRefresh()
     private var updatesTask: Task<Void, Never>?
+    private var changes = SubscriptionChanges()
+    private var statusTask: Task<Void, Never>?
     private var expiryTask: Task<Void, Never>?
     private var awaitingDelivery: [UInt64: Transaction] = [:]
     private var pendingApproval = false
@@ -39,10 +41,19 @@ public final class SubscriptionService: ObservableObject {
                 await self.process(result, direct: false)
             }
         }
+        statusTask = Task { [weak self] in
+            for await status in Product.SubscriptionInfo.Status.updates {
+                guard let self, case .verified(let transaction) = status.transaction,
+                      transaction.productID == Self.monthlyProductID else { continue }
+                self.observe(status, transaction: transaction)
+                await self.updateCustomerProductStatus()
+            }
+        }
         refreshStatus()
     }
 
     deinit {
+        statusTask?.cancel()
         updatesTask?.cancel()
         expiryTask?.cancel()
     }
@@ -135,30 +146,54 @@ public final class SubscriptionService: ObservableObject {
         }
     }
 
-    public func updateCustomerProductStatus() async {
-        await refresh.run(read: Self.readEntitlements, apply: apply)
+    private func observe(_ status: Product.SubscriptionInfo.Status, transaction: Transaction) {
+        if status.state == .expired || status.state == .revoked || status.state == .inBillingRetryPeriod ||
+            transaction.revocationDate != nil || transaction.isUpgraded {
+            changes.invalidate(transaction.id, signedAt: transaction.signedDate)
+        } else if status.state == .subscribed || status.state == .inGracePeriod {
+            changes.confirm(transaction.id, signedAt: transaction.signedDate)
+        }
     }
 
-    private static func readEntitlements() async -> [SubscriptionRecord] {
+    public func updateCustomerProductStatus() async {
+        await refresh.run(read: readEntitlements, apply: apply)
+        // Do not report purchase completion until the delivered record has
+        // been acknowledged to StoreKit.
+        let delivered = deliveredTransactions
+        deliveredTransactions.removeAll()
+        for transaction in delivered { await transaction.finish() }
+    }
+
+    private var deliveredTransactions: [Transaction] = []
+
+    private func readEntitlements() async -> [SubscriptionRecord] {
         var records: [SubscriptionRecord] = []
+        if case .verified(let latest)? = await Transaction.latest(for: Self.monthlyProductID),
+           latest.productID == Self.monthlyProductID, latest.revocationDate != nil || latest.isUpgraded {
+            changes.invalidate(latest.id, signedAt: latest.signedDate)
+        }
         for await result in Transaction.currentEntitlements {
             switch result {
             case .unverified(let transaction, _):
-                guard transaction.productID == monthlyProductID else { continue }
-                records.append(SubscriptionRecord(productID: monthlyProductID, verified: false,
+                guard transaction.productID == Self.monthlyProductID else { continue }
+                records.append(SubscriptionRecord(productID: Self.monthlyProductID, verified: false,
                     autoRenewable: false, expiration: nil, revoked: false, upgraded: false, verifiedGraceUntil: nil))
             case .verified(let transaction):
-                guard transaction.productID == monthlyProductID else { continue }
+                guard transaction.productID == Self.monthlyProductID else { continue }
                 var grace: Date?
-                if let expiration = transaction.expirationDate, expiration <= Date(),
-                   let status = await transaction.subscriptionStatus, status.state == .inGracePeriod,
+                var expiration = transaction.expirationDate
+                if let status = await transaction.subscriptionStatus,
                    case .verified(let current) = status.transaction, current.id == transaction.id,
-                   case .verified(let renewal) = status.renewalInfo,
-                   renewal.originalTransactionID == transaction.originalID {
-                    grace = renewal.gracePeriodExpirationDate
+                   current.productID == transaction.productID {
+                    observe(status, transaction: current)
+                    expiration = current.expirationDate
+                    if status.state == .inGracePeriod, case .verified(let renewal) = status.renewalInfo,
+                       renewal.originalTransactionID == transaction.originalID {
+                        grace = renewal.gracePeriodExpirationDate
+                    }
                 }
                 records.append(SubscriptionRecord(productID: transaction.productID, verified: true,
-                    autoRenewable: transaction.productType == .autoRenewable, expiration: transaction.expirationDate,
+                    autoRenewable: transaction.productType == .autoRenewable, expiration: expiration,
                     revoked: transaction.revocationDate != nil, upgraded: transaction.isUpgraded,
                     verifiedGraceUntil: grace, transactionID: transaction.id))
             }
@@ -166,7 +201,8 @@ public final class SubscriptionService: ObservableObject {
         return records
     }
 
-    private func apply(_ records: [SubscriptionRecord]) {
+    private func apply(_ snapshot: [SubscriptionRecord]) {
+        let records = changes.filter(snapshot)
         let now = Date()
         let next = SubscriptionAccess.resolve(records, at: now)
         let previous = access
@@ -181,7 +217,7 @@ public final class SubscriptionService: ObservableObject {
         // Finish only the verified transaction whose service was delivered.
         for record in records where SubscriptionAccess.resolve([record], at: now).allowsPro(at: now) {
             if let id = record.transactionID, let transaction = awaitingDelivery.removeValue(forKey: id) {
-                Task { await transaction.finish() }
+                deliveredTransactions.append(transaction)
             }
         }
 
@@ -211,8 +247,10 @@ public final class SubscriptionService: ObservableObject {
             }
             let terminal = transaction.revocationDate != nil || transaction.isUpgraded
             if terminal {
+                changes.invalidate(transaction.id, signedAt: transaction.signedDate)
                 awaitingDelivery[transaction.id] = nil
             } else {
+                if end > Date() { changes.confirm(transaction.id, signedAt: transaction.signedDate) }
                 awaitingDelivery[transaction.id] = transaction
             }
             await updateCustomerProductStatus()
