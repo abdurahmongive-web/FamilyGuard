@@ -198,10 +198,15 @@ public struct QuickPasscodeModalView: View {
                 managedSettingsService.refreshFromStorage()
             }
             .onReceive(timer) { _ in
-                if lockoutSecondsRemaining > 0 { lockoutSecondsRemaining -= 1 }
+                if lockoutSecondsRemaining > 0 {
+                    lockoutSecondsRemaining -= 1
+                    if lockoutSecondsRemaining == 0 { refreshLockoutState() }
+                }
                 if isCodeValid && !grant.isValid { invalidateAccess() }
             }
-            .onChange(of: phase) { if $0 != .active { invalidateAccess() } }
+            .onChange(of: phase) {
+                if $0 != .active { invalidateAccess() } else { refreshLockoutState() }
+            }
             .onDisappear { invalidateAccess() }
         }
     }

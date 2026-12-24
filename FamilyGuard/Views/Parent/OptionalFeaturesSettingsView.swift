@@ -66,9 +66,7 @@ public struct OptionalFeaturesSettingsView: View {
                 Toggle(localizationManager.tr("Включить быстрый код", "Enable Quick Passcode"), isOn: Binding(
                     get: { parentalSettingsService.settings.isQuickPasscodeEnabled },
                     set: { enabled in
-                        action = enabled && !hasQuickPasscode ? .quick : (enabled ? .enableQuick : .disableQuick) else {
-                            parentalSettingsService.setQuickPasscodeEnabled(enabled)
-                        }
+                        action = enabled && !hasQuickPasscode ? .quick : (enabled ? .enableQuick : .disableQuick)
                     }
                 ))
                 

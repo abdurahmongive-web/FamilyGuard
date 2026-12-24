@@ -6,10 +6,12 @@ on:
       - test/familyguard-link-faults
 jobs:
   protocol:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check application syntax
+        run: find FamilyGuard -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - name: Check guardian PIN and role safeguards
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/GuardianAccess.swift Tests/GuardianAccess/main.swift -o "$RUNNER_TEMP/guardian-tests"
