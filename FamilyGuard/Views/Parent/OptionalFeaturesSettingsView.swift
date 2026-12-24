@@ -23,15 +23,12 @@ public struct OptionalFeaturesSettingsView: View {
     @ObservedObject private var streakService = HabitStreakService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
-    @State private var showQuickPasscodeSetup = false
-    @State private var showParentPinSetup = false
+    @State private var action: GuardianSetting?
     @State private var showEmergencySetup = false
     @State private var showPaywall = false
     @State private var showOfferCodeSheet = false
-    @State private var showResetConfirmation = false
     @State private var showNoSelectionAlert = false
     @State private var hasQuickPasscode: Bool = SecurityService.shared.hasQuickPasscode
-    @State private var hasParentPin: Bool = SecurityService.shared.hasParentPin
     @State private var isRecoveryConfigured: Bool = EmergencyRecoveryService.shared.isRecoveryConfigured
     
     public init() {}
@@ -69,9 +66,7 @@ public struct OptionalFeaturesSettingsView: View {
                 Toggle(localizationManager.tr("Включить быстрый код", "Enable Quick Passcode"), isOn: Binding(
                     get: { parentalSettingsService.settings.isQuickPasscodeEnabled },
                     set: { enabled in
-                        if enabled && !hasQuickPasscode {
-                            showQuickPasscodeSetup = true
-                        } else {
+                        action = enabled && !hasQuickPasscode ? .quick : (enabled ? .enableQuick : .disableQuick) else {
                             parentalSettingsService.setQuickPasscodeEnabled(enabled)
                         }
                     }
@@ -80,7 +75,7 @@ public struct OptionalFeaturesSettingsView: View {
                 Button(hasQuickPasscode
                        ? localizationManager.tr("Изменить 4-значный код", "Change 4-Digit Code")
                        : localizationManager.tr("Задать 4-значный код", "Set 4-Digit Code")) {
-                    showQuickPasscodeSetup = true
+                    action = .quick
                 }
             }
             
@@ -126,29 +121,13 @@ public struct OptionalFeaturesSettingsView: View {
                     "All PIN codes and recovery keys are salted, hashed, and stored in the system Keychain."
                 ))
             ) {
-                HStack {
-                    Text(localizationManager.tr("PIN входа опекуна", "Guardian Entry PIN"))
-                    Spacer()
-                    Text(hasParentPin
-                         ? localizationManager.tr("Установлен", "Set")
-                         : localizationManager.tr("Face ID / пароль устройства", "Face ID / Device Passcode"))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Button(localizationManager.tr("Изменить PIN опекуна", "Change guardian PIN")) {
+                    action = .parent
                 }
-                
-                Button(hasParentPin
-                       ? localizationManager.tr("Изменить PIN опекуна", "Change Guardian PIN")
-                       : localizationManager.tr("Задать PIN опекуна", "Set Guardian PIN")) {
-                    showParentPinSetup = true
+                Button(localizationManager.tr("Отключить вход по биометрии", "Disable biometric login")) {
+                    action = .disableBiometrics
                 }
-                
-                if hasParentPin {
-                    Button(localizationManager.tr("Удалить PIN опекуна", "Remove Guardian PIN"), role: .destructive) {
-                        SecurityService.shared.clearParentPin()
-                        refreshSecurityFlags()
-                    }
-                }
-                
+
                 HStack {
                     Text(localizationManager.tr("Экстренный Мастер-PIN", "Emergency Master PIN"))
                     Spacer()
@@ -214,7 +193,7 @@ public struct OptionalFeaturesSettingsView: View {
                 }
                 
                 Button(localizationManager.tr("Сбросить онбординг и сменить роль", "Reset Onboarding & Switch Role"), role: .destructive) {
-                    showResetConfirmation = true
+                    action = .reset
                 }
             }
             
@@ -242,16 +221,8 @@ public struct OptionalFeaturesSettingsView: View {
         .onAppear {
             refreshSecurityFlags()
         }
-        .sheet(isPresented: $showQuickPasscodeSetup) {
-            QuickPasscodeSetupSheet {
-                parentalSettingsService.setQuickPasscodeEnabled(true)
-                refreshSecurityFlags()
-            }
-        }
-        .sheet(isPresented: $showParentPinSetup) {
-            ParentPinSetupSheet {
-                refreshSecurityFlags()
-            }
+        .sheet(item: $action) { setting in
+            GuardianSettingSheet(setting: setting, onSaved: refreshSecurityFlags)
         }
         .sheet(isPresented: $showEmergencySetup) {
             EmergencyRecoverySetupSheet {
@@ -274,169 +245,141 @@ public struct OptionalFeaturesSettingsView: View {
                 "Choose apps or categories on the Guardian Dashboard to use Study Focus Mode."
             ))
         }
-        .alert(localizationManager.tr("Сбросить онбординг?", "Reset Onboarding?"), isPresented: $showResetConfirmation) {
-            Button(localizationManager.tr("Сбросить", "Reset"), role: .destructive) {
-                appState.reset()
-            }
-            Button(localizationManager.tr("Отмена", "Cancel"), role: .cancel) { }
-        } message: {
-            Text(localizationManager.tr(
-                "Вы вернётесь к экрану приветствия и сможете заново выбрать роль устройства.",
-                "You will return to the welcome screen and can choose the device role again."
-            ))
-        }
     }
-    
+
     private func refreshSecurityFlags() {
         hasQuickPasscode = SecurityService.shared.hasQuickPasscode
-        hasParentPin = SecurityService.shared.hasParentPin
         isRecoveryConfigured = EmergencyRecoveryService.shared.isRecoveryConfigured
     }
 }
 
-// MARK: - Настройка 4-значного быстрого кода
-
-private struct QuickPasscodeSetupSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var localizationManager = LocalizationManager.shared
-    let onConfigured: () -> Void
-    
-    @State private var code: String = ""
-    @State private var confirmCode: String = ""
-    @State private var errorText: String?
-    
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(
-                    header: Text(localizationManager.tr("Новый 4-значный код", "New 4-Digit Passcode")),
-                    footer: Text(localizationManager.tr(
-                        "Этот код позволит опекуну быстро выдать дополнительное время на телефоне ребёнка.",
-                        "This code lets the guardian quickly grant extra time on the child's device."
-                    ))
-                ) {
-                    SecureField(localizationManager.tr("4 цифры", "4 digits"), text: $code)
-                        .keyboardType(.numberPad)
-                        .onChange(of: code) { newValue in
-                            let filtered = String(newValue.filter(\.isNumber).prefix(4))
-                            if filtered != newValue { code = filtered }
-                        }
-                    
-                    SecureField(localizationManager.tr("Повторите код", "Confirm code"), text: $confirmCode)
-                        .keyboardType(.numberPad)
-                        .onChange(of: confirmCode) { newValue in
-                            let filtered = String(newValue.filter(\.isNumber).prefix(4))
-                            if filtered != newValue { confirmCode = filtered }
-                        }
-                }
-                
-                if let error = errorText {
-                    Section {
-                        Text(error)
-                            .foregroundColor(.red)
-                            .font(.caption)
-                    }
-                }
-            }
-            .navigationTitle(localizationManager.tr("Быстрый код", "Quick Passcode"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(localizationManager.tr("Сохранить", "Save")) {
-                        guard code.count == 4, code.allSatisfy(\.isNumber) else {
-                            errorText = localizationManager.tr("Код должен состоять ровно из 4 цифр.", "Code must be exactly 4 digits.")
-                            return
-                        }
-                        guard code == confirmCode else {
-                            errorText = localizationManager.tr("Коды не совпадают.", "Codes do not match.")
-                            return
-                        }
-                        if SecurityService.shared.setQuickPasscode(code) {
-                            onConfigured()
-                            dismiss()
-                        } else {
-                            errorText = localizationManager.tr("Не удалось сохранить код в Keychain.", "Failed to save code to Keychain.")
-                        }
-                    }
-                    .fontWeight(.bold)
-                }
-            }
-        }
-    }
+private enum GuardianSetting: String, Identifiable {
+    case parent, quick, enableQuick, disableQuick, disableBiometrics, reset
+    var id: String { rawValue }
 }
 
-// MARK: - Настройка PIN-кода опекуна
-
-private struct ParentPinSetupSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var localizationManager = LocalizationManager.shared
+private struct GuardianSettingSheet: View {
+    let setting: GuardianSetting
     let onSaved: () -> Void
-    
-    @State private var pin: String = ""
-    @State private var confirmPin: String = ""
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var preferences: ParentalSettingsService
+    @ObservedObject private var language = LocalizationManager.shared
+    @State private var current = ""
+    @State private var code = ""
+    @State private var confirmation = ""
     @State private var errorText: String?
-    
+    @State private var operation: Task<Void, Never>?
+
+    private var title: String {
+        switch setting {
+        case .parent: return language.tr("Изменить PIN опекуна", "Change guardian PIN")
+        case .quick: return language.tr("Задать быстрый код", "Set quick passcode")
+        case .enableQuick: return language.tr("Включить быстрый код", "Enable quick passcode")
+        case .disableQuick: return language.tr("Отключить быстрый код", "Disable quick passcode")
+        case .disableBiometrics: return language.tr("Отключить биометрию", "Disable biometrics")
+        case .reset: return language.tr("Сменить роль", "Switch role")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section(
-                    header: Text(localizationManager.tr("PIN опекуна (4–6 цифр)", "Guardian PIN (4–6 digits)")),
-                    footer: Text(localizationManager.tr(
-                        "Запрашивается при входе в Панель Опекуна, если биометрия недоступна или отменена.",
-                        "Requested when entering Guardian Dashboard if biometrics are unavailable or canceled."
-                    ))
-                ) {
-                    SecureField(localizationManager.tr("Введите 4–6 цифр", "Enter 4–6 digits"), text: $pin)
-                        .keyboardType(.numberPad)
-                        .onChange(of: pin) { newValue in
-                            let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                            if filtered != newValue { pin = filtered }
-                        }
-                    
-                    SecureField(localizationManager.tr("Повторите PIN", "Confirm PIN"), text: $confirmPin)
-                        .keyboardType(.numberPad)
-                        .onChange(of: confirmPin) { newValue in
-                            let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                            if filtered != newValue { confirmPin = filtered }
-                        }
-                }
-                
-                if let error = errorText {
-                    Section {
-                        Text(error)
-                            .foregroundColor(.red)
-                            .font(.caption)
+                Section {
+                    field(language.tr("Действующий PIN опекуна", "Current guardian PIN"), $current, 6)
+                } footer: {
+                    if setting == .reset {
+                        Text(language.tr("Снова откроется выбор роли. Смена роли доступна только после отключения связанного устройства. PIN и правила сохранятся.",
+                                         "Setup will reopen. Disconnect the linked device first. Your PIN and rules will be preserved."))
+                    } else if setting == .parent {
+                        Text(language.tr("После смены PIN биометрию можно снова включить при следующем входе.",
+                                         "After changing the PIN, you can enable biometrics again at the next sign-in."))
                     }
                 }
+                if setting == .parent || setting == .quick {
+                    let length = setting == .parent ? 6 : 4
+                    Section {
+                        field(setting == .parent ? language.tr("Новый PIN (4–6 цифр)", "New PIN (4–6 digits)")
+                                                 : language.tr("Новый быстрый код (4 цифры)", "New quick code (4 digits)"), $code, length)
+                        field(language.tr("Повторите код", "Confirm code"), $confirmation, length)
+                    }
+                }
+                if let errorText { Text(errorText).foregroundStyle(.red) }
+                if operation != nil { ProgressView() }
             }
-            .navigationTitle(localizationManager.tr("PIN опекуна", "Guardian PIN"))
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
+                    Button(language.tr("Отмена", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(localizationManager.tr("Сохранить", "Save")) {
-                        guard (4...6).contains(pin.count), pin.allSatisfy(\.isNumber) else {
-                            errorText = localizationManager.tr("PIN должен содержать от 4 до 6 цифр.", "PIN must be 4 to 6 digits.")
-                            return
-                        }
-                        guard pin == confirmPin else {
-                            errorText = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
-                            return
-                        }
-                        if SecurityService.shared.setParentPin(pin) {
-                            onSaved()
-                            dismiss()
-                        } else {
-                            errorText = localizationManager.tr("Не удалось сохранить PIN в Keychain.", "Failed to save PIN to Keychain.")
-                        }
-                    }
-                    .fontWeight(.bold)
+                    Button(setting == .reset ? language.tr("Сменить роль", "Switch role") : language.tr("Сохранить", "Save")) {
+                        confirm()
+                    }.disabled(current.count < 4)
                 }
+            }
+            .disabled(operation != nil || phase != .active)
+            .interactiveDismissDisabled(operation != nil)
+        }
+        .onChange(of: phase) { if $0 != .active { cancel() } }
+        .onDisappear { cancel() }
+    }
+
+    private func field(_ title: String, _ input: Binding<String>, _ length: Int) -> some View {
+        SecureField(title, text: input)
+            .keyboardType(.numberPad)
+            .onChange(of: input.wrappedValue) { value in
+                input.wrappedValue = String(value.filter(\.isNumber).prefix(length))
+            }
+    }
+
+    private func cancel() {
+        operation?.cancel()
+        operation = nil
+        current = ""
+        code = ""
+        confirmation = ""
+    }
+
+    private func confirm() {
+        guard operation == nil, phase == .active else { return }
+        guard code == confirmation else {
+            errorText = language.tr("Коды не совпадают.", "Codes do not match.")
+            return
+        }
+        let pin = current
+        let replacement = code
+        current = ""
+        errorText = nil
+        operation = Task { @MainActor in
+            do {
+                let access = GuardianAccess.shared
+                switch setting {
+                case .parent, .quick:
+                    try await access.replace(setting == .parent ? .parent : .quick, code: replacement, currentParentPIN: pin)
+                case .disableBiometrics:
+                    try await access.disableBiometrics(parentPIN: pin)
+                case .enableQuick, .disableQuick:
+                    try await access.verify(.parent, code: pin)
+                    if setting == .enableQuick {
+                        guard try await access.status(.quick) != nil else { throw PINFailure.missing }
+                    }
+                case .reset:
+                    try await appState.reset(parentPIN: pin)
+                }
+                guard !Task.isCancelled else { return }
+                if setting == .quick || setting == .enableQuick || setting == .disableQuick {
+                    preferences.setQuickPasscodeEnabled(setting != .disableQuick)
+                }
+                operation = nil
+                onSaved()
+                dismiss()
+            } catch {
+                guard !Task.isCancelled else { return }
+                operation = nil
+                errorText = guardianError(error)
             }
         }
     }

@@ -10,6 +10,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check guardian PIN and role safeguards
+        run: |
+          swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/GuardianAccess.swift Tests/GuardianAccess/main.swift -o "$RUNNER_TEMP/guardian-tests"
+          "$RUNNER_TEMP/guardian-tests"
       - name: Check conflict and recovery handling
         run: |
           swiftc FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/link-tests"

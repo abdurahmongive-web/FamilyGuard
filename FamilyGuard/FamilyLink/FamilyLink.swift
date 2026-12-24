@@ -33,6 +33,7 @@ final class FamilyLink: ObservableObject {
     @Published private(set) var backgroundUnavailable = false
     private var subscribed = false
     private var blocked = false
+    var allowsRoleChange: Bool { !blocked && !working && state == nil }
     private var busyAgain = false
     private var permissionLossPending = false
     private var retryTask: Task<Void, Never>?

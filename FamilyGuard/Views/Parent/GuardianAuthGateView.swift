@@ -1,356 +1,260 @@
-// GuardianAuthGateView.swift
-// FamilyGuard
-//
-// ЗАЧЕМ ЭТОТ ФАЙЛ:
-// Защитный экран перед входом в Панель Опекуна.
-// Использует Face ID / Touch ID (LocalAuthentication) или PIN-код опекуна
-// из Keychain с персистентной защитой от подбора.
-
 import SwiftUI
-import Combine
 import LocalAuthentication
+
+@MainActor
+func guardianError(_ error: Error) -> String {
+    let language = LocalizationManager.shared
+    switch error {
+    case PINFailure.incorrect(let count):
+        return language.tr("Неверный код. Осталось попыток — \(count).", "Incorrect code. Attempts left — \(count).")
+    case PINFailure.locked(let seconds):
+        return language.tr("Повторите через \(seconds) сек.", "Try again in \(seconds) seconds.")
+    case PINFailure.invalid:
+        return language.tr("Проверьте длину кода и используйте только цифры.", "Check the length and enter digits only.")
+    case PINFailure.changed, PINFailure.missing:
+        return language.tr("Параметры доступа изменились. Повторите вход.", "Access settings changed. Sign in again.")
+    default:
+        return language.tr("Не удалось проверить данные в Keychain. Разблокируйте iPhone и повторите попытку.",
+                           "Could not verify Keychain data. Unlock the iPhone and try again.")
+    }
+}
+
+@MainActor
+enum GuardianBiometrics {
+    static func state(_ context: LAContext = LAContext()) -> Data? {
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+              let state = context.evaluatedPolicyDomainState, !state.isEmpty else { return nil }
+        return state
+    }
+}
 
 struct GuardianAuthGateView<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    
     @Environment(\.scenePhase) private var scenePhase
-    @ObservedObject private var localizationManager = LocalizationManager.shared
-    
-    @State private var isUnlocked: Bool = false
-    @State private var enteredPin: String = ""
-    @State private var newPin: String = ""
-    @State private var confirmPin: String = ""
-    @State private var authError: String?
-    @State private var isAuthenticating: Bool = false
-    @State private var needsInitialPinSetup: Bool = false
-    
-    @State private var lockoutSecondsRemaining: Int = 0
-    @State private var hasTriggeredInitialBiometrics: Bool = false
-    
-    private let lockoutScope = "parentPin"
-    private let maxAttempts = 5
-    private let lockoutDuration: TimeInterval = 60
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    
+    @ObservedObject private var language = LocalizationManager.shared
+
+    private enum Step { case checking, unavailable, owner, setup, pin, unlocked }
+    @State private var step: Step = .checking
+    @State private var status: GuardianAccess.Status?
+    @State private var pin = ""
+    @State private var confirmation = ""
+    @State private var optIn = false
+    @State private var message: String?
+    @State private var context: LAContext?
+    @State private var operation: Task<Void, Never>?
+    @State private var deadline: Date?
+    @State private var enrollment: Data?
+
     var body: some View {
-        Group {
-            if isUnlocked {
+        ZStack {
+            Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+            if step == .unlocked {
                 content()
+                    .opacity(scenePhase == .active ? 1 : 0)
+                    .allowsHitTesting(scenePhase == .active)
+                    .accessibilityHidden(scenePhase != .active)
             } else {
-                lockScreenView
-                    .onAppear {
-                        refreshLockoutState()
-                        needsInitialPinSetup = false
-                        if scenePhase == .active &&
-                            lockoutSecondsRemaining == 0 &&
-                            !hasTriggeredInitialBiometrics &&
-                            (!SecurityService.shared.hasParentPin || canEvaluateBiometricOrSystemAuth) {
-                            hasTriggeredInitialBiometrics = true
-                            attemptBiometricOrSystemAuth(isAutomatic: true)
+                lockScreen
+            }
+        }
+        .onAppear { if scenePhase == .active && step == .checking { reload() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { lock() }
+            if phase == .active && (step == .checking || deadline != nil) { reload() }
+        }
+        .onDisappear { lock() }
+        .task(id: deadline) {
+            guard let deadline else { return }
+            while !Task.isCancelled && deadline > Date() {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+            if !Task.isCancelled && scenePhase == .active { reload() }
+        }
+    }
+
+    private var lockScreen: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 52)).foregroundStyle(.blue)
+                Text(language.tr("Панель опекуна", "Guardian dashboard")).font(.title2.bold())
+
+                if let deadline {
+                    Text(language.tr("Превышен лимит попыток. Повторите через", "Too many attempts. Try again in"))
+                    Text(deadline, style: .timer).monospacedDigit().font(.title).foregroundStyle(.red)
+                } else if step == .owner {
+                    Text(language.tr("Подтвердите доступ к этому iPhone, затем создайте отдельный PIN опекуна.",
+                                     "Verify access to this iPhone, then create a separate guardian PIN."))
+                    Button(language.tr("Подтвердить доступ", "Verify device access")) { authenticate(owner: true) }
+                        .buttonStyle(.borderedProminent)
+                } else if step == .unavailable {
+                    Button(language.tr("Повторить проверку", "Retry")) { reload() }.buttonStyle(.borderedProminent)
+                } else if step == .pin || step == .setup {
+                    if step == .setup {
+                        Text(language.tr("Создайте PIN опекуна. Не используйте код устройства, известный ребёнку.",
+                                         "Create a guardian PIN. Avoid a device passcode the child knows."))
+                    }
+                    pinField(language.tr("PIN опекуна (4–6 цифр)", "Guardian PIN (4–6 digits)"), $pin)
+                    if step == .setup {
+                        pinField(language.tr("Повторите PIN", "Confirm PIN"), $confirmation)
+                    }
+                    if let enrollment, status?.permitsBiometrics(enrollment) != true {
+                        Toggle(language.tr("Разрешить Face ID / Touch ID", "Enable Face ID / Touch ID"), isOn: $optIn)
+                        Text(language.tr("После входа по PIN доступ получат все, чья биометрия зарегистрирована на этом iPhone.",
+                                         "After PIN verification, anyone enrolled in biometrics on this iPhone will be able to sign in."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button(step == .setup ? language.tr("Сохранить PIN и войти", "Save PIN and sign in")
+                                          : language.tr("Войти по PIN", "Sign in with PIN")) { submit() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pin.count < 4 || (step == .setup && confirmation.count < 4))
+                    if step == .pin && status?.permitsBiometrics(enrollment) == true {
+                        Button(language.tr("Войти с Face ID / Touch ID", "Use Face ID / Touch ID")) {
+                            authenticate(owner: false)
                         }
                     }
-            }
-        }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .background {
-                isUnlocked = false
-                enteredPin = ""
-                newPin = ""
-                confirmPin = ""
-                authError = nil
-                needsInitialPinSetup = false
-                hasTriggeredInitialBiometrics = false
-            } else if newPhase == .active && !isUnlocked {
-                refreshLockoutState()
-                if needsInitialPinSetup && !SecurityService.shared.hasParentPin && canEvaluateBiometricOrSystemAuth {
-                    needsInitialPinSetup = false
-                    hasTriggeredInitialBiometrics = false
                 }
-                if lockoutSecondsRemaining == 0 &&
-                    !hasTriggeredInitialBiometrics &&
-                    (!SecurityService.shared.hasParentPin || canEvaluateBiometricOrSystemAuth) {
-                    hasTriggeredInitialBiometrics = true
-                    attemptBiometricOrSystemAuth(isAutomatic: true)
-                }
+                if let message { Text(message).font(.callout).foregroundStyle(.red) }
+                if operation != nil { ProgressView() }
             }
-        }
-        .onReceive(timer) { _ in
-            if !isUnlocked && lockoutSecondsRemaining > 0 {
-                refreshLockoutState()
-            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32).padding(.top, 60)
+            .frame(maxWidth: 500)
+            .frame(maxWidth: .infinity)
+            .disabled(operation != nil || scenePhase != .active)
         }
     }
-    
-    @MainActor
-    private var lockScreenView: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            
-            ZStack {
-                Circle()
-                    .fill((lockoutSecondsRemaining > 0 ? Color.red : Color.blue).opacity(0.12))
-                    .frame(width: 84, height: 84)
-                Image(systemName: lockoutSecondsRemaining > 0 ? "lock.slash.fill" : "lock.shield.fill")
-                    .font(.system(size: 38))
-                    .foregroundColor(lockoutSecondsRemaining > 0 ? .red : .blue)
+
+    private func pinField(_ prompt: String, _ input: Binding<String>) -> some View {
+        SecureField(prompt, text: input)
+            .keyboardType(.numberPad).font(.title3).multilineTextAlignment(.center)
+            .padding().background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .onChange(of: input.wrappedValue) { value in
+                input.wrappedValue = String(value.filter(\.isNumber).prefix(6))
             }
-            
-            VStack(spacing: 8) {
-                Text(localizationManager.tr("Панель Опекуна", "Guardian Dashboard"))
-                    .font(.title2.bold())
-                
-                Text(lockoutSecondsRemaining > 0
-                     ? localizationManager.tr(
-                        "Слишком много неверных попыток. Повторите через \(lockoutSecondsRemaining) сек.",
-                        "Too many failed attempts. Try again in \(lockoutSecondsRemaining) sec."
-                     )
-                     : localizationManager.tr(
-                        "Подтвердите личность опекуна для доступа к настройкам",
-                        "Verify guardian identity to access settings"
-                     ))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            
-            if lockoutSecondsRemaining > 0 {
-                Text(localizationManager.tr("\(lockoutSecondsRemaining) сек.", "\(lockoutSecondsRemaining) sec"))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundColor(.red)
-                    .monospacedDigit()
-            } else if needsInitialPinSetup {
-                initialPinSetupSection
-            } else if SecurityService.shared.hasParentPin {
-                pinEntrySection
-            }
-            
-            if let error = authError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundColor(.red)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-            }
-            
-            if lockoutSecondsRemaining == 0 && !needsInitialPinSetup && canEvaluateBiometricOrSystemAuth {
-                Button {
-                    attemptBiometricOrSystemAuth()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "faceid")
-                        Text(isAuthenticating
-                             ? localizationManager.tr("Проверка...", "Verifying...")
-                             : localizationManager.tr("Войти с Face ID / Touch ID", "Unlock with Face ID / Touch ID"))
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(14)
-                }
-                .disabled(isAuthenticating)
-                .padding(.horizontal, 32)
-            }
-            
-            Spacer()
-        }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
-    
-    @MainActor
-    private var pinEntrySection: some View {
-        VStack(spacing: 12) {
-            SecureField(localizationManager.tr("PIN-код опекуна (4–6 цифр)", "Guardian PIN (4–6 digits)"), text: $enteredPin)
-                .keyboardType(.numberPad)
-                .font(.title3.bold())
-                .multilineTextAlignment(.center)
-                .frame(height: 50)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(12)
-                .padding(.horizontal, 48)
-                .onChange(of: enteredPin) { newValue in
-                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                    if filtered != newValue { enteredPin = filtered }
+
+    private func lock() {
+        operation?.cancel()
+        operation = nil
+        context?.invalidate()
+        context = nil
+        pin = ""
+        confirmation = ""
+        optIn = false
+        status = nil
+        deadline = nil
+        enrollment = nil
+        message = nil
+        step = .checking
+    }
+
+    private func reload() {
+        guard operation == nil else { return }
+        lock()
+        operation = Task { @MainActor in
+            do {
+                let fresh = try await GuardianAccess.shared.status(.parent)
+                guard !Task.isCancelled else { return }
+                status = fresh
+                enrollment = GuardianBiometrics.state()
+                step = fresh == nil ? .owner : .pin
+                if let seconds = fresh?.seconds, seconds > 0 {
+                    deadline = Date().addingTimeInterval(TimeInterval(seconds))
                 }
-            
-            Button {
-                verifyEnteredPin()
-            } label: {
-                Text(localizationManager.tr("Проверить PIN", "Verify PIN"))
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(Color.indigo)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
+            } catch {
+                guard !Task.isCancelled else { return }
+                step = .unavailable
+                message = guardianError(error)
             }
-            .disabled(enteredPin.count < 4)
-            .padding(.horizontal, 48)
+            operation = nil
         }
     }
-    
-    @MainActor
-    private var initialPinSetupSection: some View {
-        VStack(spacing: 12) {
-            Text(localizationManager.tr(
-                "На этом устройстве не настроена биометрия или системный пароль. Задайте PIN-код опекуна (4–6 цифр):",
-                "No biometrics or device passcode configured. Set a guardian PIN (4–6 digits):"
-            ))
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            
-            SecureField(localizationManager.tr("Новый PIN (4–6 цифр)", "New PIN (4–6 digits)"), text: $newPin)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .frame(height: 46)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(12)
-                .padding(.horizontal, 48)
-                .onChange(of: newPin) { newValue in
-                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                    if filtered != newValue { newPin = filtered }
-                }
-            
-            SecureField(localizationManager.tr("Повторите PIN", "Confirm PIN"), text: $confirmPin)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .frame(height: 46)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(12)
-                .padding(.horizontal, 48)
-                .onChange(of: confirmPin) { newValue in
-                    let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                    if filtered != newValue { confirmPin = filtered }
-                }
-            
-            Button {
-                saveInitialPinAndUnlock()
-            } label: {
-                Text(localizationManager.tr("Сохранить PIN и войти", "Save PIN & Enter"))
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-            }
-            .padding(.horizontal, 48)
-        }
-    }
-    
-    // MARK: - Auth Logic
-    
-    @MainActor
-    private func refreshLockoutState() {
-        lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
-    }
-    
-    @MainActor
-    private func verifyEnteredPin() {
-        guard lockoutSecondsRemaining == 0 else { return }
-        let trimmed = enteredPin.trimmingCharacters(in: .whitespacesAndNewlines)
-        if SecurityService.shared.verifyParentPin(trimmed) {
-            SecurityService.shared.resetLockout(for: lockoutScope)
-            enteredPin = ""
-            authError = nil
-            isUnlocked = true
-        } else {
-            enteredPin = ""
-            let result = SecurityService.shared.recordFailedAttempt(
-                for: lockoutScope,
-                maxAttempts: maxAttempts,
-                lockoutDuration: lockoutDuration
-            )
-            if result.isLockedOut {
-                lockoutSecondsRemaining = result.lockoutSeconds
-                authError = nil
-            } else {
-                authError = localizationManager.tr(
-                    "Неверный PIN (попытка \(result.failedAttempts) из \(maxAttempts))",
-                    "Incorrect PIN (attempt \(result.failedAttempts) of \(maxAttempts))"
-                )
-            }
-        }
-    }
-    
-    @MainActor
-    private func saveInitialPinAndUnlock() {
-        let p1 = newPin.trimmingCharacters(in: .whitespacesAndNewlines)
-        let p2 = confirmPin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (4...6).contains(p1.count), p1.allSatisfy({ $0.isNumber }) else {
-            authError = localizationManager.tr("PIN должен содержать от 4 до 6 цифр.", "PIN must be 4 to 6 digits.")
+
+    private func submit() {
+        guard operation == nil, scenePhase == .active, step == .pin || step == .setup else { return }
+        let creating = step == .setup
+        guard !creating || pin == confirmation else {
+            message = language.tr("PIN-коды не совпадают.", "PINs do not match.")
             return
         }
-        guard p1 == p2 else {
-            authError = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
+        let selected = optIn ? enrollment : nil
+        if optIn && (selected == nil || selected != GuardianBiometrics.state()) {
+            reload()
             return
         }
-        if SecurityService.shared.setParentPin(p1) {
-            newPin = ""
-            confirmPin = ""
-            authError = nil
-            needsInitialPinSetup = false
-            isUnlocked = true
-        } else {
-            authError = localizationManager.tr("Не удалось сохранить PIN в Keychain.", "Failed to save PIN to Keychain.")
-        }
-    }
-    
-    private var canEvaluateBiometricOrSystemAuth: Bool {
-        let context = LAContext()
-        var error: NSError?
-        if SecurityService.shared.hasParentPin {
-            return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        }
-        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
-    }
-    
-    @MainActor
-    private func attemptBiometricOrSystemAuth(isAutomatic: Bool = false) {
-        guard lockoutSecondsRemaining == 0, !isAuthenticating else { return }
-        let context = LAContext()
-        var error: NSError?
-        let hasParentPin = SecurityService.shared.hasParentPin
-        let policy: LAPolicy = hasParentPin ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
-        
-        guard context.canEvaluatePolicy(policy, error: &error) else {
-            if !hasParentPin {
-                needsInitialPinSetup = true
-            } else if !isAutomatic {
-                authError = localizationManager.tr("Используйте PIN-код опекуна для входа.", "Use your guardian PIN to unlock.")
-            }
-            return
-        }
-        
-        evaluate(context: context, policy: policy)
-    }
-    
-    @MainActor
-    private func evaluate(context: LAContext, policy: LAPolicy) {
-        isAuthenticating = true
-        authError = nil
-        let reason = localizationManager.tr(
-            "Подтвердите доступ опекуна к настройкам FamilyGuard",
-            "Confirm guardian access to FamilyGuard settings"
-        )
-        
-        context.evaluatePolicy(policy, localizedReason: reason) { success, evalError in
-            Task { @MainActor in
-                isAuthenticating = false
-                if success {
-                    SecurityService.shared.resetLockout(for: lockoutScope)
-                    authError = nil
-                    isUnlocked = true
-                } else if let evalError = evalError {
-                    if !SecurityService.shared.hasParentPin {
-                        authError = evalError.localizedDescription
-                    }
+        let code = pin
+        pin = ""
+        confirmation = ""
+        message = nil
+        operation = Task { @MainActor in
+            do {
+                if creating {
+                    try await GuardianAccess.shared.createParent(code, biometrics: selected)
+                } else {
+                    try await GuardianAccess.shared.verify(.parent, code: code, enableBiometrics: selected)
+                }
+                guard !Task.isCancelled else { return }
+                operation = nil
+                if scenePhase == .active { step = .unlocked } else { lock() }
+            } catch {
+                guard !Task.isCancelled else { return }
+                operation = nil
+                switch error {
+                case PINFailure.locked(let seconds):
+                    deadline = Date().addingTimeInterval(TimeInterval(seconds))
+                case PINFailure.incorrect, PINFailure.invalid:
+                    message = guardianError(error)
+                default:
+                    step = .unavailable
+                    message = guardianError(error)
                 }
             }
+        }
+    }
+
+    // Only initial provisioning uses the device passcode. The owner check
+    // never opens the dashboard. Later logins require PIN or opted-in biometrics.
+    private func authenticate(owner: Bool) {
+        guard operation == nil, scenePhase == .active, step == (owner ? .owner : .pin) else { return }
+        let auth = LAContext()
+        let policy: LAPolicy = owner ? .deviceOwnerAuthentication : .deviceOwnerAuthenticationWithBiometrics
+        if !owner { auth.localizedFallbackTitle = "" }
+        guard auth.canEvaluatePolicy(policy, error: nil) else {
+            message = owner
+                ? language.tr("Настройте код-пароль iPhone и повторите проверку.", "Set an iPhone passcode and try again.")
+                : language.tr("Используйте PIN опекуна.", "Use the guardian PIN.")
+            return
+        }
+        if !owner && status?.permitsBiometrics(auth.evaluatedPolicyDomainState) != true {
+            reload()
+            return
+        }
+        context = auth
+        message = nil
+        pin = ""
+        let reason = language.tr("Подтвердите доступ опекуна к FamilyGuard", "Verify guardian access to FamilyGuard")
+        operation = Task { @MainActor in
+            do {
+                let success = try await auth.evaluatePolicy(policy, localizedReason: reason)
+                guard !Task.isCancelled, context === auth else { return }
+                guard success else { throw PINFailure.changed }
+                if owner {
+                    guard try await GuardianAccess.shared.status(.parent) == nil else { throw PINFailure.changed }
+                } else {
+                    guard let status else { throw PINFailure.changed }
+                    try await GuardianAccess.shared.confirmBiometrics(identity: status.identity,
+                                                                     state: auth.evaluatedPolicyDomainState)
+                }
+                guard !Task.isCancelled, context === auth else { return }
+                step = owner ? .setup : .unlocked
+            } catch {
+                guard !Task.isCancelled, context === auth else { return }
+                message = owner ? language.tr("Подтвердите доступ к iPhone для настройки PIN.", "Verify device access to set up the PIN.")
+                                : language.tr("Используйте PIN опекуна.", "Use the guardian PIN.")
+            }
+            context = nil
+            operation = nil
         }
     }
 }

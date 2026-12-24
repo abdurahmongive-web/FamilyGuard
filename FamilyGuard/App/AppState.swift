@@ -10,6 +10,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class AppState: ObservableObject {
@@ -31,27 +32,38 @@ final class AppState: ObservableObject {
         case childDashboard
     }
     
-    @Published var currentState: NavigationState = .onboarding
-    @Published var userRole: UserRole?
+    @Published private(set) var currentState: NavigationState = .onboarding
+    @Published private(set) var userRole: UserRole?
     
     init() {
         loadSavedState()
+    }
+
+    private var access: RoleAccess {
+        let link = FamilyLink.shared
+        return RoleAccess(saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
+                          linked: link.state?.identity.role, linkAvailable: link.allowsRoleChange)
     }
     
     // MARK: - Navigation Methods
     
     /// Переход к инструкции по настройке
     func proceedToSetupGuide() {
+        guard currentState == .onboarding else { return }
         currentState = .setupGuide
     }
     
     /// Переход к выбору роли (после инструкции)
     func proceedToRoleSelection() {
+        guard currentState == .setupGuide else { return }
         currentState = .roleSelection
     }
     
     /// Выбор роли и переход к соответствующему экрану
     func selectRole(_ role: UserRole) {
+        let configureLocalParent = currentState == .parentDashboard && role == .parent && userRole == .parent
+        guard currentState == .roleSelection || configureLocalParent,
+              access.canSelect(role) else { return }
         userRole = role
         AppGroupStorage.shared.saveUserRole(role.rawValue)
         
@@ -65,41 +77,47 @@ final class AppState: ObservableObject {
     
     /// Переход к Parent Dashboard после успешной авторизации
     func proceedToParentDashboard() {
+        guard currentState == .parentAuthorization, userRole == .parent,
+              AppGroupStorage.shared.loadUserRole() == UserRole.parent.rawValue else { return }
         AppGroupStorage.shared.setOnboardingCompleted()
         currentState = .parentDashboard
     }
     
     /// Переход к Child Dashboard
-    func proceedToChildDashboard() {
+    private func proceedToChildDashboard() {
         AppGroupStorage.shared.setOnboardingCompleted()
         currentState = .childDashboard
     }
     
     /// Сброс состояния
-    func reset() {
+    func reset(parentPIN: String) async throws {
+        guard canResetRole else { throw PINFailure.changed }
+        try await GuardianAccess.shared.verify(.parent, code: parentPIN)
+        try Task.checkCancellation()
+        guard canResetRole else { throw PINFailure.changed }
         AppGroupStorage.shared.resetOnboardingAndRole()
+        UserDefaults.standard.removeObject(forKey: "guardianRemoteMode")
         userRole = nil
         currentState = .onboarding
+    }
+
+    private var canResetRole: Bool {
+        currentState == .parentDashboard && userRole == .parent &&
+        access.canReset && UIApplication.shared.applicationState == .active
     }
     
     // MARK: - Persistence
     
     private func loadSavedState() {
-        if AppGroupStorage.shared.hasCompletedOnboarding() {
-            if let roleString = AppGroupStorage.shared.loadUserRole(),
-               let role = UserRole(rawValue: roleString) {
-                self.userRole = role
-                switch role {
-                case .parent:
-                    currentState = .parentDashboard
-                case .child:
-                    currentState = .childDashboard
-                }
-            } else {
-                currentState = .onboarding
-            }
-        } else {
-            currentState = .onboarding
+        let storage = AppGroupStorage.shared
+        let policy = access
+        guard let role = policy.effective else { return }
+        userRole = role
+        switch role {
+        case .parent:
+            currentState = storage.hasCompletedOnboarding() || policy.linked != nil ? .parentDashboard : .parentAuthorization
+        case .child:
+            currentState = .childDashboard
         }
     }
 }

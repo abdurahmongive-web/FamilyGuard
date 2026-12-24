@@ -18,7 +18,6 @@ public final class SecurityService {
     
     private enum Account {
         static let quickPasscodeRecord = "quick_passcode_record"
-        static let parentPinRecord = "parent_pin_record"
         static let emergencyRecord = "emergency_recovery_record"
         static let lockoutPrefix = "lockout_"
     }
@@ -78,70 +77,8 @@ public final class SecurityService {
         loadCodable(SaltedHashRecord.self, account: Account.quickPasscodeRecord) != nil
     }
     
-    @discardableResult
-    public func setQuickPasscode(_ code: String) -> Bool {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count == 4, trimmed.allSatisfy({ $0.isNumber }) else {
-            return false
-        }
-        let salt = generateSaltHex()
-        let hash = saltedSHA256(secret: trimmed, saltHex: salt)
-        let record = SaltedHashRecord(saltHex: salt, hashHex: hash)
-        let saved = saveCodable(record, account: Account.quickPasscodeRecord)
-        if saved {
-            resetLockout(for: "quickPasscode")
-        }
-        return saved
-    }
-    
-    public func clearQuickPasscode() {
-        deleteKeychainItem(account: Account.quickPasscodeRecord)
-        resetLockout(for: "quickPasscode")
-    }
-    
-    public func verifyQuickPasscode(_ code: String) -> Bool {
-        guard let record = loadCodable(SaltedHashRecord.self, account: Account.quickPasscodeRecord) else {
-            return false
-        }
-        let candidate = saltedSHA256(secret: code, saltHex: record.saltHex)
-        return constantTimeEquals(candidate, record.hashHex)
-    }
-    
-    // MARK: - Parent App Lock PIN (4-6 цифр для панели опекуна)
-    
-    public var hasParentPin: Bool {
-        loadCodable(SaltedHashRecord.self, account: Account.parentPinRecord) != nil
-    }
-    
-    @discardableResult
-    public func setParentPin(_ pin: String) -> Bool {
-        let trimmed = pin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (4...6).contains(trimmed.count), trimmed.allSatisfy({ $0.isNumber }) else {
-            return false
-        }
-        let salt = generateSaltHex()
-        let hash = saltedSHA256(secret: trimmed, saltHex: salt)
-        let record = SaltedHashRecord(saltHex: salt, hashHex: hash)
-        let saved = saveCodable(record, account: Account.parentPinRecord)
-        if saved {
-            resetLockout(for: "parentPin")
-        }
-        return saved
-    }
-    
-    public func clearParentPin() {
-        deleteKeychainItem(account: Account.parentPinRecord)
-        resetLockout(for: "parentPin")
-    }
-    
-    public func verifyParentPin(_ pin: String) -> Bool {
-        guard let record = loadCodable(SaltedHashRecord.self, account: Account.parentPinRecord) else {
-            return false
-        }
-        let candidate = saltedSHA256(secret: pin, saltHex: record.saltHex)
-        return constantTimeEquals(candidate, record.hashHex)
-    }
-    
+    // PIN writes and authentication are serialized by GuardianAccess.
+
     // MARK: - Emergency Recovery Storage (в Keychain с солью)
     
     public func saveEmergencySecrets(pin: String, recoveryKey: String, email: String) -> Bool {

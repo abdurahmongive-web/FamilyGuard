@@ -3,25 +3,23 @@
 //
 // ЗАЧЕМ ЭТОТ ФАЙЛ:
 // Быстрый ввод родительского 4-значного кода прямо на детском устройстве.
-// Код проверяется через Keychain + salted SHA-256 (SecurityService).
-// Включает персистентную защиту от подбора (после 3 неверных попыток
-// блокирует ввод на 60 секунд, не сбрасывается при закрытии окна).
+// GuardianAccess проверяет код и сохраняет число попыток в Keychain.
 
 import SwiftUI
 import Combine
 
 public struct QuickPasscodeModalView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @ObservedObject private var managedSettingsService = ManagedSettingsService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     @State private var enteredCode: String = ""
+    @State private var grant = QuickAccessGrant()
+    @State private var operation: Task<Void, Never>?
     @State private var isCodeValid = false
     @State private var errorMessage: String?
     @State private var lockoutSecondsRemaining: Int = 0
     
-    private let lockoutScope = "quickPasscode"
-    private let maxAttempts = 3
-    private let lockoutDuration: TimeInterval = 60
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     
     public init() {}
@@ -31,7 +29,9 @@ public struct QuickPasscodeModalView: View {
     }
     
     private var isConfigured: Bool {
-        SecurityService.shared.hasQuickPasscode
+        AppGroupStorage.shared.loadUserRole() == UserRole.child.rawValue &&
+            ParentalSettingsService.shared.settings.isQuickPasscodeEnabled &&
+            SecurityService.shared.hasQuickPasscode
     }
     
     public var body: some View {
@@ -85,6 +85,7 @@ public struct QuickPasscodeModalView: View {
                 } else if !isCodeValid {
                     SecureField("••••", text: $enteredCode)
                         .keyboardType(.numberPad)
+                        .disabled(operation != nil)
                         .font(.system(size: 32, weight: .bold))
                         .multilineTextAlignment(.center)
                         .frame(width: 160, height: 50)
@@ -113,6 +114,7 @@ public struct QuickPasscodeModalView: View {
                         
                         if managedSettingsService.isBlockNowActive {
                             Button(localizationManager.tr("Снять мгновенную блокировку", "Remove Instant Block")) {
+                                guard consumeAccess() else { return }
                                 managedSettingsService.unblock()
                                 dismiss()
                             }
@@ -124,6 +126,7 @@ public struct QuickPasscodeModalView: View {
                         }
                         
                         Button(localizationManager.tr("+15 минут", "+15 minutes")) {
+                            guard consumeAccess() else { return }
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
                             }
@@ -137,6 +140,7 @@ public struct QuickPasscodeModalView: View {
                         .cornerRadius(12)
                         
                         Button(localizationManager.tr("+30 минут", "+30 minutes")) {
+                            guard consumeAccess() else { return }
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
                             }
@@ -150,6 +154,7 @@ public struct QuickPasscodeModalView: View {
                         .cornerRadius(12)
                         
                         Button(localizationManager.tr("+1 час", "+1 hour")) {
+                            guard consumeAccess() else { return }
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
                             }
@@ -163,6 +168,7 @@ public struct QuickPasscodeModalView: View {
                         .cornerRadius(12)
                         
                         Button(localizationManager.tr("Снять ограничения на сегодня", "Remove Restrictions Today")) {
+                            guard consumeAccess() else { return }
                             if managedSettingsService.isBlockNowActive {
                                 managedSettingsService.unblock()
                             }
@@ -192,10 +198,11 @@ public struct QuickPasscodeModalView: View {
                 managedSettingsService.refreshFromStorage()
             }
             .onReceive(timer) { _ in
-                if lockoutSecondsRemaining > 0 {
-                    refreshLockoutState()
-                }
+                if lockoutSecondsRemaining > 0 { lockoutSecondsRemaining -= 1 }
+                if isCodeValid && !grant.isValid { invalidateAccess() }
             }
+            .onChange(of: phase) { if $0 != .active { invalidateAccess() } }
+            .onDisappear { invalidateAccess() }
         }
     }
     
@@ -216,33 +223,59 @@ public struct QuickPasscodeModalView: View {
         )
     }
     
-    private func refreshLockoutState() {
-        lockoutSecondsRemaining = SecurityService.shared.remainingLockoutSeconds(for: lockoutScope)
+    private func invalidateAccess() {
+        operation?.cancel()
+        operation = nil
+        enteredCode = ""
+        grant.invalidate()
+        isCodeValid = false
     }
-    
-    @MainActor
-    private func verifyCode(_ code: String) {
-        guard !isLockedOut else { return }
-        if SecurityService.shared.verifyQuickPasscode(code) {
-            SecurityService.shared.resetLockout(for: lockoutScope)
-            isCodeValid = true
-            errorMessage = nil
-        } else {
-            enteredCode = ""
-            let result = SecurityService.shared.recordFailedAttempt(
-                for: lockoutScope,
-                maxAttempts: maxAttempts,
-                lockoutDuration: lockoutDuration
-            )
-            if result.isLockedOut {
-                lockoutSecondsRemaining = result.lockoutSeconds
-                errorMessage = nil
-            } else {
-                errorMessage = localizationManager.tr(
-                    "Неверный код (попытка \(result.failedAttempts) из \(maxAttempts))",
-                    "Incorrect passcode (attempt \(result.failedAttempts) of \(maxAttempts))"
-                )
+
+    private func consumeAccess() -> Bool {
+        guard phase == .active, isConfigured, isCodeValid, grant.consume() else {
+            invalidateAccess()
+            return false
+        }
+        isCodeValid = false
+        return true
+    }
+
+    private func refreshLockoutState() {
+        guard operation == nil else { return }
+        operation = Task { @MainActor in
+            do {
+                let status = try await GuardianAccess.shared.status(.quick)
+                guard !Task.isCancelled else { return }
+                lockoutSecondsRemaining = status?.seconds ?? 0
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = guardianError(error)
             }
+            operation = nil
+        }
+    }
+
+    private func verifyCode(_ code: String) {
+        guard operation == nil, phase == .active, !isLockedOut, isConfigured else { return }
+        enteredCode = ""
+        errorMessage = nil
+        operation = Task { @MainActor in
+            do {
+                try await GuardianAccess.shared.verify(.quick, code: code)
+                guard !Task.isCancelled else { return }
+                if phase == .active && isConfigured {
+                    grant.authorize()
+                    isCodeValid = true
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if case PINFailure.locked(let seconds) = error {
+                    lockoutSecondsRemaining = seconds
+                } else {
+                    errorMessage = guardianError(error)
+                }
+            }
+            operation = nil
         }
     }
 }
