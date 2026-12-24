@@ -6,16 +6,12 @@ on:
       - test/familyguard-link-faults
 jobs:
   protocol:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Check application syntax
         run: find FamilyGuard -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
-      - name: Check guardian PIN and role safeguards
-        run: |
-          swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/GuardianAccess.swift Tests/GuardianAccess/main.swift -o "$RUNNER_TEMP/guardian-tests"
-          "$RUNNER_TEMP/guardian-tests"
       - name: Check conflict and recovery handling
         run: |
           swiftc FamilyGuard/FamilyLink/LinkProtocol.swift Tests/FamilyLink/main.swift -o "$RUNNER_TEMP/link-tests"
@@ -24,6 +20,15 @@ jobs:
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/FamilyDevices/main.swift -o "$RUNNER_TEMP/device-tests"
           "$RUNNER_TEMP/device-tests"
+  iphone:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check guardian PIN and role safeguards
+        run: |
+          swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/GuardianAccess.swift Tests/GuardianAccess/main.swift -o "$RUNNER_TEMP/guardian-tests"
+          "$RUNNER_TEMP/guardian-tests"
       - name: Compile app for iPhone without signing
         run: |
           brew install xcodegen
