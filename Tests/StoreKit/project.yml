@@ -1,0 +1,46 @@
+name: StoreChecks
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  StoreHost:
+    type: application
+    platform: iOS
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.StoreChecks
+    sources:
+      - Host.swift
+      - path: ../../FamilyGuard.storekit
+        buildPhase: resources
+  StoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.StoreChecks.Tests
+    dependencies:
+      - target: StoreHost
+      - sdk: StoreKitTest.framework
+    sources:
+      - StoreTests.swift
+      - path: ../../FamilyGuard.storekit
+        buildPhase: resources
+      - ../../FamilyGuard/Services/SubscriptionAccess.swift
+      - ../../FamilyGuard/Services/SubscriptionService.swift
+      - ../../FamilyGuard/Services/ChildProfileService.swift
+      - ../../FamilyGuard/Models/ChildProfile.swift
+      - ../../FamilyGuard/Utilities/LocalizationManager.swift
+      - ../../FamilyGuard/Utilities/Constants.swift
+schemes:
+  StoreChecks:
+    build:
+      targets:
+        StoreHost: all
+        StoreTests: [test]
+    test:
+      targets:
+        - StoreTests

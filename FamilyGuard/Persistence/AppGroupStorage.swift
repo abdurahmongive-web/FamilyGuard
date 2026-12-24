@@ -273,7 +273,7 @@ final class AppGroupStorage {
         return decoded
     }
 
-    // MARK: - Child Profiles & Pro Status
+    // MARK: - Child Profiles
 
     func saveChildProfiles(_ profiles: [ChildProfile]) {
         if let data = try? JSONEncoder().encode(profiles) {
@@ -297,13 +297,5 @@ final class AppGroupStorage {
     func loadActiveChildProfileID() -> UUID? {
         guard let raw = sharedDefaults.string(forKey: StorageKeys.activeChildProfileID) else { return nil }
         return UUID(uuidString: raw)
-    }
-
-    func setProActive(_ isPro: Bool) {
-        sharedDefaults.set(isPro, forKey: StorageKeys.isProActive)
-    }
-
-    func isProActive() -> Bool {
-        sharedDefaults.bool(forKey: StorageKeys.isProActive)
     }
 }

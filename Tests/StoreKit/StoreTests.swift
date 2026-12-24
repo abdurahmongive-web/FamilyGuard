@@ -1,0 +1,92 @@
+import XCTest
+import StoreKit
+import StoreKitTest
+
+// Test-only substitutes isolate profiles from any live family data. StoreKit,
+// SubscriptionService and ChildProfileService are the real implementations.
+@MainActor
+final class AppGroupStorage {
+    static let shared = AppGroupStorage()
+    var profiles: [ChildProfile] = []
+    var active: UUID?
+    func saveChildProfiles(_ items: [ChildProfile]) { profiles = items }
+    func loadChildProfiles() -> [ChildProfile] { profiles }
+    func saveActiveChildProfileID(_ id: UUID?) { active = id }
+    func loadActiveChildProfileID() -> UUID? { active }
+}
+
+@MainActor
+final class FamilyLink {
+    static let shared = FamilyLink()
+    func canDeleteProfile(_ id: UUID) -> Bool { false }
+}
+
+final class StoreTests: XCTestCase {
+    @MainActor
+    private func waitForAccess(_ expected: Bool, _ reason: String) async throws {
+        let service = SubscriptionService.shared
+        for _ in 0..<80 {
+            if service.isPro == expected { return }
+            try await Task.sleep(nanoseconds: 150_000_000)
+        }
+        XCTFail("StoreKit did not deliver \(reason). Access: \(service.access)")
+    }
+
+    @MainActor
+    func testMonthlyPlanLifecycle() async throws {
+        let session = try SKTestSession(configurationFileNamed: "FamilyGuard")
+        session.resetToDefaultState()
+        session.clearTransactions()
+        session.disableDialogs = true
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+
+        let service = SubscriptionService.shared
+        let profiles = ChildProfileService.shared
+        let id = SubscriptionService.monthlyProductID
+        await service.updateCustomerProductStatus()
+        XCTAssertEqual(service.access, .free)
+        XCTAssertFalse(profiles.addProfile(name: "Second"))
+        await service.loadProducts()
+        let product = try XCTUnwrap(service.monthlyProduct)
+        XCTAssertEqual(product.id, id)
+        XCTAssertFalse(product.displayPrice.isEmpty)
+        await service.purchaseMonthly()
+        XCTAssertTrue(service.isPro, service.statusMessage ?? "Purchase failed")
+        XCTAssertTrue(profiles.addProfile(name: "Second"))
+        let saved = profiles.profiles
+        let activeID = profiles.activeProfileID
+        XCTAssertEqual(saved.count, 2)
+        await service.purchaseMonthly()
+        XCTAssertEqual(session.allTransactions().count, 1)
+
+        let first = try XCTUnwrap(session.allTransactions().first)
+        try session.disableAutoRenewForTransaction(identifier: Int(first.identifier))
+        await service.updateCustomerProductStatus()
+        XCTAssertTrue(service.isPro, "Stopping renewal must preserve the current period")
+        await service.restorePurchases()
+        XCTAssertFalse(service.isErrorMessage)
+        XCTAssertTrue(service.isPro)
+        try session.expireSubscription(productIdentifier: id)
+        await service.updateCustomerProductStatus()
+        try await waitForAccess(false, "expiration")
+        profiles.refreshFromStorage()
+        XCTAssertEqual(profiles.profiles, saved)
+        XCTAssertEqual(profiles.activeProfileID, activeID)
+        XCTAssertFalse(profiles.addProfile(name: "Third"))
+
+        session.askToBuyEnabled = true
+        await service.purchaseMonthly()
+        XCTAssertFalse(service.isPro, "Pending approval cannot grant access")
+        let pending = try XCTUnwrap(session.allTransactions().first { $0.identifier != first.identifier })
+        try session.approveAskToBuyTransaction(identifier: Int(pending.identifier))
+        try await waitForAccess(true, "Ask to Buy approval")
+        let purchase = try XCTUnwrap(session.allTransactions().first { $0.identifier != first.identifier })
+        try session.refundTransaction(identifier: Int(purchase.identifier))
+        try await waitForAccess(false, "refund")
+        XCTAssertFalse(profiles.canAddAnotherChild)
+        XCTAssertEqual(profiles.profiles, saved)
+    }
+}

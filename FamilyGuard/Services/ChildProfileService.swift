@@ -13,11 +13,10 @@ import Combine
 public final class ChildProfileService: ObservableObject {
 
     public static let shared = ChildProfileService()
-    public static let freeChildLimit = 1
+    public static let freeChildLimit = SubscriptionAccess.freeProfiles
 
     @Published public private(set) var profiles: [ChildProfile] = []
     @Published public private(set) var activeProfileID: UUID?
-    @Published public private(set) var isProUnlocked: Bool = false
 
     private init() {
         loadFromStorage()
@@ -32,16 +31,11 @@ public final class ChildProfileService: ObservableObject {
     }
 
     public var canAddAnotherChild: Bool {
-        profiles.count < Self.freeChildLimit || isProUnlocked
+        SubscriptionService.shared.access.canAddProfile(count: profiles.count, at: Date())
     }
 
     public func refreshFromStorage() {
         loadFromStorage()
-    }
-
-    public func setProUnlocked(_ isPro: Bool) {
-        isProUnlocked = isPro
-        AppGroupStorage.shared.setProActive(isPro)
     }
 
     @discardableResult
@@ -104,7 +98,6 @@ public final class ChildProfileService: ObservableObject {
     // MARK: - Persistence
 
     private func loadFromStorage() {
-        isProUnlocked = AppGroupStorage.shared.isProActive()
         var loaded = AppGroupStorage.shared.loadChildProfiles()
         if loaded.isEmpty {
             let defaultName = LocalizationManager.shared.tr("Ребёнок 1", "Child 1")

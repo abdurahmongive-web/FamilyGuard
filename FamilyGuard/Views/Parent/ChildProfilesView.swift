@@ -71,7 +71,8 @@ public struct ChildProfilesView: View {
         .navigationTitle(localizationManager.tr("Профили детей", "Child Profiles"))
         .sheet(isPresented: $showAddSheet) {
             ChildProfileEditorSheet(profileToEdit: nil) { name, age, symbol, color in
-                _ = childProfileService.addProfile(
+                await subscriptionService.updateCustomerProductStatus()
+                return childProfileService.addProfile(
                     name: name,
                     age: age,
                     avatarSymbol: symbol,
@@ -87,6 +88,7 @@ public struct ChildProfilesView: View {
                 updated.avatarSymbol = symbol
                 updated.color = color
                 childProfileService.updateProfile(updated)
+                return true
             }
         }
         .sheet(isPresented: $showPaywall) {
@@ -110,28 +112,26 @@ public struct ChildProfilesView: View {
         HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill((childProfileService.isProUnlocked ? Color.orange : Color.blue).opacity(0.14))
+                    .fill((subscriptionService.isPro ? Color.orange : Color.blue).opacity(0.14))
                     .frame(width: 46, height: 46)
-                Image(systemName: childProfileService.isProUnlocked ? "crown.fill" : "person.crop.circle.badge.checkmark")
-                    .foregroundColor(childProfileService.isProUnlocked ? .orange : .blue)
+                Image(systemName: subscriptionService.isPro ? "crown.fill" : "person.crop.circle.badge.checkmark")
+                    .foregroundColor(subscriptionService.isPro ? .orange : .blue)
                     .font(.title3)
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(childProfileService.isProUnlocked
-                     ? localizationManager.tr("FamilyGuard Pro активен", "FamilyGuard Pro Active")
-                     : localizationManager.tr("Бесплатный тариф: 1 ребёнок", "Free Plan: 1 Child"))
+                Text(subscriptionService.planLabel)
                     .font(.subheadline)
                     .fontWeight(.bold)
 
-                Text(childProfileService.isProUnlocked
+                Text(subscriptionService.isPro
                      ? localizationManager.tr(
                         "Безлимитные профили детей и отсутствие рекламы",
                         "Unlimited child profiles and ad-free guardian experience"
                      )
                      : localizationManager.tr(
-                        "Профилей: \(childProfileService.profiles.count) из \(ChildProfileService.freeChildLimit). 2+ детей — в Pro",
-                        "Profiles: \(childProfileService.profiles.count) of \(ChildProfileService.freeChildLimit). 2+ children with Pro"
+                        "Сохранено профилей — \(childProfileService.profiles.count). Для добавления второго и следующих нужен Pro.",
+                        "Saved profiles — \(childProfileService.profiles.count). Adding more than one requires Pro."
                      ))
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -224,8 +224,10 @@ private struct ChildProfileEditorSheet: View {
     @ObservedObject private var localizationManager = LocalizationManager.shared
 
     let profileToEdit: ChildProfile?
-    let onSave: (String, Int?, String, ChildProfile.ProfileColor) -> Void
+    let onSave: (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
 
+    @State private var saving = false
+    @State private var saveFailed = false
     @State private var name: String = ""
     @State private var hasAge: Bool = false
     @State private var age: Int = 10
@@ -234,7 +236,7 @@ private struct ChildProfileEditorSheet: View {
 
     init(
         profileToEdit: ChildProfile?,
-        onSave: @escaping (String, Int?, String, ChildProfile.ProfileColor) -> Void
+        onSave: @escaping (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
     ) {
         self.profileToEdit = profileToEdit
         self.onSave = onSave
@@ -318,21 +320,34 @@ private struct ChildProfileEditorSheet: View {
                     .padding(.vertical, 4)
                 }
             }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
+            .alert(localizationManager.tr("Не удалось добавить профиль", "Could not add profile"), isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(localizationManager.tr("Проверьте подписку Pro. Для дополнительного профиля нужен активный доступ.",
+                                            "Check your Pro subscription. Adding another profile requires active access."))
+            }
             .navigationTitle(profileToEdit == nil
                              ? localizationManager.tr("Новый профиль", "New Profile")
                              : localizationManager.tr("Редактировать профиль", "Edit Profile"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }
+                    Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }.disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(localizationManager.tr("Сохранить", "Save")) {
-                        onSave(name, hasAge ? age : nil, selectedSymbol, selectedColor)
-                        dismiss()
+                        guard !saving else { return }
+                        saving = true
+                        Task {
+                            let saved = await onSave(name, hasAge ? age : nil, selectedSymbol, selectedColor)
+                            saving = false
+                            if saved { dismiss() } else { saveFailed = true }
+                        }
                     }
                     .fontWeight(.bold)
-                    .disabled(!canSave)
+                    .disabled(!canSave || saving)
                 }
             }
         }

@@ -154,9 +154,7 @@ public struct OptionalFeaturesSettingsView: View {
                 HStack {
                     Text(localizationManager.tr("Текущий тариф", "Current Plan"))
                     Spacer()
-                    Text(subscriptionService.isPro
-                         ? localizationManager.tr("FamilyGuard Pro", "FamilyGuard Pro")
-                         : localizationManager.tr("Бесплатный (1 ребёнок)", "Free (1 Child)"))
+                    Text(subscriptionService.planLabel)
                         .font(.caption.bold())
                         .foregroundColor(subscriptionService.isPro ? .green : .secondary)
                 }
@@ -171,11 +169,19 @@ public struct OptionalFeaturesSettingsView: View {
                     showOfferCodeSheet = true
                 }
                 .foregroundColor(.orange)
+                .disabled(subscriptionService.isPurchasing)
 
                 Button(localizationManager.tr("Восстановить покупки", "Restore Purchases")) {
                     Task {
                         await subscriptionService.restorePurchases()
                     }
+                }
+                .disabled(subscriptionService.isPurchasing)
+                if subscriptionService.isPurchasing { ProgressView() }
+                if let message = subscriptionService.statusMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundColor(subscriptionService.isErrorMessage ? .red : .secondary)
                 }
             }
 

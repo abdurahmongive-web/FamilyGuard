@@ -17,6 +17,7 @@ public struct PaywallView: View {
     @ObservedObject private var localizationManager = LocalizationManager.shared
 
     @State private var showOfferCodeSheet = false
+    @State private var showManageSubscriptions = false
     @State private var activeLegalDoc: LegalDocumentType?
 
     public init() {}
@@ -26,7 +27,9 @@ public struct PaywallView: View {
         if let product = subscriptionService.monthlyProduct {
             return localizationManager.tr("\(product.displayPrice) / месяц", "\(product.displayPrice) / month")
         }
-        return localizationManager.tr("$4.99 / месяц", "$4.99 / month")
+        return subscriptionService.isLoadingProduct
+            ? localizationManager.tr("Загрузка…", "Loading…")
+            : localizationManager.tr("Нет цены", "Price unavailable")
     }
 
     public var body: some View {
@@ -39,8 +42,15 @@ public struct PaywallView: View {
 
                     if subscriptionService.isPro {
                         activeProBanner
-                    } else {
+                    } else if subscriptionService.access == .free {
                         pricingAndPurchaseCard
+                    } else if subscriptionService.access == .unconfirmed {
+                        Text(subscriptionService.planLabel).foregroundStyle(.orange)
+                        Button(localizationManager.tr("Проверить ещё раз", "Check again")) {
+                            subscriptionService.refreshStatus()
+                        }
+                    } else {
+                        ProgressView(subscriptionService.planLabel)
                     }
 
                     secondaryActionsSection
@@ -48,7 +58,7 @@ public struct PaywallView: View {
                     if let message = subscriptionService.statusMessage {
                         Text(message)
                             .font(.caption)
-                            .foregroundColor(subscriptionService.isErrorMessage ? .red : .green)
+                            .foregroundColor(subscriptionService.isErrorMessage ? .red : .secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
                     }
@@ -67,9 +77,14 @@ public struct PaywallView: View {
                     }
                 }
             }
-            .onAppear {
-                subscriptionService.statusMessage = nil
+            .task {
+                subscriptionService.clearMessage()
                 subscriptionService.refreshStatus()
+                await subscriptionService.loadProducts()
+            }
+            .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
+            .onChange(of: showManageSubscriptions) { presented in
+                if !presented { subscriptionService.refreshStatus() }
             }
             .offerCodeRedemption(isPresented: $showOfferCodeSheet) { result in
                 Task {
@@ -189,6 +204,15 @@ public struct PaywallView: View {
                 .foregroundColor(.green)
             Text(localizationManager.tr("Подписка FamilyGuard Pro активна", "FamilyGuard Pro is Active"))
                 .font(.headline)
+            if case let .active(until, grace) = subscriptionService.access {
+                Text((grace ? localizationManager.tr("Льготный период до ", "Billing grace period until ")
+                            : localizationManager.tr("Текущий оплаченный период до ", "Current subscription period until ")) + until.formatted())
+                    .font(.caption)
+                if grace {
+                    Text(localizationManager.tr("Проверьте способ оплаты в App Store.", "Check your App Store payment method."))
+                        .font(.caption)
+                }
+            }
             Text(localizationManager.tr(
                 "Вы можете добавлять неограниченное число детей, а реклама полностью отключена.",
                 "You can add unlimited child profiles and all guardian ads are removed."
@@ -241,7 +265,15 @@ public struct PaywallView: View {
                 .background(Color.blue)
                 .cornerRadius(14)
             }
-            .disabled(subscriptionService.isPurchasing)
+            .disabled(subscriptionService.isPurchasing || subscriptionService.isLoadingProduct || subscriptionService.monthlyProduct == nil)
+            if subscriptionService.monthlyProduct == nil && !subscriptionService.isLoadingProduct {
+                Text(localizationManager.tr("Не удалось загрузить тариф из App Store. Можно повторить попытку или восстановить покупки.",
+                                            "Could not load the plan from the App Store. Retry or restore purchases."))
+                    .font(.caption)
+                Button(localizationManager.tr("Загрузить тариф снова", "Reload plan")) {
+                    Task { await subscriptionService.loadProducts() }
+                }
+            }
         }
         .padding(16)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
@@ -277,8 +309,12 @@ public struct PaywallView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
             }
-            .disabled(subscriptionService.isPurchasing)
+            Button(localizationManager.tr("Управлять подписками в App Store", "Manage subscriptions in the App Store")) {
+                showManageSubscriptions = true
+            }
+            .font(.subheadline)
         }
+        .disabled(subscriptionService.isPurchasing)
     }
 
     @MainActor

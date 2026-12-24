@@ -43,7 +43,7 @@ public struct ParentDashboardView: View {
                         ActiveChildProfileCard(
                             profile: childProfileService.activeProfile,
                             profileCount: childProfileService.profiles.count,
-                            isPro: childProfileService.isProUnlocked,
+                            access: subscriptionService.access,
                             localizationManager: localizationManager
                         )
                     }
@@ -192,7 +192,7 @@ public struct ParentDashboardView: View {
                         .cornerRadius(14)
                     }
                     
-                    if !subscriptionService.isPro && !childProfileService.isProUnlocked {
+                    if subscriptionService.access == .free {
                         BannerView {
                             showPaywall = true
                         }
@@ -433,8 +433,15 @@ private struct ActionRow: View {
 private struct ActiveChildProfileCard: View {
     let profile: ChildProfile?
     let profileCount: Int
-    let isPro: Bool
+    let access: SubscriptionAccess
     @ObservedObject var localizationManager: LocalizationManager
+
+    private var profileSummary: String {
+        if access.allowsPro(at: Date()) {
+            return localizationManager.tr("Профилей детей — \(profileCount) (Pro)", "Child profiles — \(profileCount) (Pro)")
+        }
+        return localizationManager.tr("Профилей детей — \(profileCount) • Настроить", "Child profiles — \(profileCount) • Manage")
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -460,9 +467,7 @@ private struct ActiveChildProfileCard: View {
                     }
                 }
 
-                Text(isPro
-                     ? localizationManager.tr("Профили детей: \(profileCount) (Pro)", "Child profiles: \(profileCount) (Pro)")
-                     : localizationManager.tr("Профили: \(profileCount) из \(ChildProfileService.freeChildLimit) • Нажмите для настройки", "Profiles: \(profileCount) of \(ChildProfileService.freeChildLimit) • Tap to manage"))
+                Text(profileSummary)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

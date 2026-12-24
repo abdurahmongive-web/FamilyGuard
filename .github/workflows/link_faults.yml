@@ -24,17 +24,39 @@ jobs:
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/FamilyQuests/main.swift -o "$RUNNER_TEMP/quest-tests"
           "$RUNNER_TEMP/quest-tests"
+      - name: Check subscription policy and unchanged monthly plan
+        run: |
+          swiftc FamilyGuard/Services/SubscriptionAccess.swift Tests/Subscription/main.swift -o "$RUNNER_TEMP/plan-tests"
+          "$RUNNER_TEMP/plan-tests"
   iphone:
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Check guardian PIN and role safeguards
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/GuardianAccess.swift Tests/GuardianAccess/main.swift -o "$RUNNER_TEMP/guardian-tests"
           "$RUNNER_TEMP/guardian-tests"
+      - name: Install pinned XcodeGen binary
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Compile app for iPhone without signing
         run: |
-          brew install xcodegen
           xcodegen generate
           xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/FamilyGuardDevice" CODE_SIGNING_ALLOWED=NO
+      - name: Test Pro purchases, restore, expiry, pending approval and refund with StoreKit
+        working-directory: Tests/StoreKit
+        run: |
+          xcodegen generate
+          PHONE=$(xcodebuild -project StoreChecks.xcodeproj -scheme StoreChecks -showdestinations 2>/dev/null | sed -nE '/platform:iOS Simulator,.*name:iPhone/s/.*id:([A-F0-9a-f-]{36}),.*/\1/p' | sed -n '1p')
+          if [ -z "$PHONE" ]; then echo "::error::No matching iPhone simulator for StoreChecks"; exit 1; fi
+          if ! xcodebuild test -quiet -project StoreChecks.xcodeproj -scheme StoreChecks -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/FamilyGuardStoreChecks" -resultBundlePath "$RUNNER_TEMP/StoreKit.xcresult" > "$RUNNER_TEMP/store.log" 2>&1; then
+            tail -n 60 "$RUNNER_TEMP/store.log"
+            grep -Ei 'error:|failed|failure|exception' "$RUNNER_TEMP/store.log" | tail -n 10 | cut -c 1-450 | sed 's/^/::error::/' || true
+            exit 1
+          fi
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["passedTests"] >= 1 and result["failedTests"] == 0'

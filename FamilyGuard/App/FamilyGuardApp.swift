@@ -60,6 +60,9 @@ struct FamilyGuardApp: App {
                 .onChange(of: familyControlsService.authorizationStatus) { status in
                     Task { await FamilyLink.shared.authorizationChanged(status) }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    subscriptionService.refreshStatus()
+                }
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
                         Task { await FamilyLink.shared.refresh() }
