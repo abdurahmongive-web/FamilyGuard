@@ -7,11 +7,14 @@ struct RemoteEditor: View {
     @State private var selection: FamilyActivitySelection
     @State private var picker = false
     @State private var answer = false
-    @ObservedObject private var link = FamilyLink.shared
+    @ObservedObject private var link: DeviceLink
+    let name: String
     @ObservedObject private var language = LocalizationManager.shared
     private let readable: Bool
 
-    init(state: LinkState) {
+    init(state: LinkState, link: DeviceLink, name: String) {
+        self.link = link
+        self.name = name
         self.state = state
         let decoded = state.latest.flatMap { try? JSONDecoder().decode(RemoteRules.self, from: $0.rules) }
         readable = state.latest == nil || decoded != nil
@@ -30,8 +33,8 @@ struct RemoteEditor: View {
                 limits
                 schedules
                 Section {
-                    Button(tr("Отправить правила", "Send rules")) {
-                        Task { await link.publish(rules, answer: answer) }
+                    Button(tr("Отправить правила", "Send rules") + " · " + name) {
+                        Task { await link.publish(rules, from: state, answer: answer) }
                     }
                     .buttonStyle(.borderedProminent)
                     Text(tr("Изменения действуют после отправки и получения на iPhone ребёнка. При задержке откройте FamilyGuard на нём.",

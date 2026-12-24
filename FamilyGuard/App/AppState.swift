@@ -42,7 +42,7 @@ final class AppState: ObservableObject {
     private var access: RoleAccess {
         let link = FamilyLink.shared
         return RoleAccess(saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
-                          linked: link.state?.identity.role, linkAvailable: link.allowsRoleChange)
+                          linked: link.archive.entries.first?.identity.role, linkAvailable: link.allowsRoleChange)
     }
     
     // MARK: - Navigation Methods

@@ -1,7 +1,7 @@
 import Foundation
 
 enum LinkFailure: Error {
-    case account, invitation, authorization, conflict, invalidRules, monitoring, storage, unavailable
+    case account, invitation, duplicatePeer, authorization, conflict, invalidRules, monitoring, storage, unavailable
 }
 
 // A pair has exactly two independent, owner-written streams. A receipt is
@@ -137,7 +137,7 @@ extension LinkReceipt {
 
 // A timeout after server commit is a successful retry only if both the
 // identifier and bytes match. Never overwrite another writer's changes.
-struct LinkOutbox: Codable {
+struct LinkOutbox: Codable, Equatable {
     var previous: LinkStamp?
     var pending: LinkEnvelope?
 

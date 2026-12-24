@@ -240,7 +240,7 @@ public struct ChildDashboardView: View {
                     schedules = AppGroupStorage.shared.loadSchedules()
                 }
             }
-            .onReceive(FamilyLink.shared.$state) { _ in reloadData() }
+            .onReceive(FamilyLink.shared.$archive) { _ in reloadData() }
             .sheet(isPresented: $showQuickPasscode, onDismiss: reloadData) {
                 QuickPasscodeModalView()
             }

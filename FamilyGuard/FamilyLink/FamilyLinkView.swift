@@ -35,7 +35,7 @@ struct GuardianHome: View {
             }
             .tag(Destination.tools)
         }
-        .onAppear { selection = remote || link.state != nil ? .child : .local }
+        .onAppear { selection = remote || !link.archive.entries.isEmpty ? .child : .local }
         .onChange(of: selection) { target in
             if target == .local { remote = false }
             if target == .child { remote = true }
@@ -54,8 +54,8 @@ private struct GuardianToolsView: View {
                 } label: {
                     Label(language.tr("Профили детей", "Child profiles"), systemImage: "person.2")
                 }
-                Text(language.tr("Профили пока не привязаны к отдельным iPhone.",
-                                 "Profiles are not yet linked to separate iPhones."))
+                Text(language.tr("Откройте вкладку «iPhone ребёнка», чтобы подключить устройство к профилю.",
+                                 "Use the Child’s iPhone tab to link a device to a profile."))
                     .font(.caption).foregroundStyle(.secondary)
                 NavigationLink {
                     OptionalFeaturesSettingsView()
@@ -90,11 +90,147 @@ private struct GuardianToolsView: View {
 
 struct FamilyLinkView: View {
     let role: UserRole
-    @ObservedObject private var link = FamilyLink.shared
+    @ObservedObject private var family = FamilyLink.shared
+    @ObservedObject private var language = LocalizationManager.shared
+
+    var body: some View {
+        if family.blocked {
+            Text(language.tr("Не удалось прочитать или сохранить связи. Перезапустите приложение. Новые привязки заблокированы.",
+                             "Could not read or save connections. Restart the app. New links are blocked."))
+                .padding()
+        } else if let existing = family.archive.entries.first, existing.identity.role != role {
+            Text(language.tr("На этом iPhone выбрана другая роль.", "This iPhone is linked in another role."))
+        } else if role == .parent {
+            ChildDevicesView()
+        } else {
+            DeviceForm(role: role, link: family.device(for: nil), name: nil)
+        }
+    }
+}
+
+private struct ChildDevicesView: View {
+    @ObservedObject private var family = FamilyLink.shared
+    @ObservedObject private var profiles = ChildProfileService.shared
+    @ObservedObject private var language = LocalizationManager.shared
+    @State private var assignment: Assignment?
+    @State private var assignmentFailed = false
+
+    private struct Assignment {
+        let pair: UUID
+        let profile: ChildProfile
+    }
+
+    private func tr(_ ru: String, _ en: String) -> String { language.tr(ru, en) }
+
+    private var unassigned: [LinkState] {
+        let ids = Set(profiles.profiles.map(\.id))
+        return family.archive.entries.filter { entry in
+            entry.profileID.map { !ids.contains($0) } ?? true
+        }
+    }
+
+    var body: some View {
+        List {
+            ForEach(unassigned, id: \.identity.pair) { entry in
+                Section(tr("Связь без профиля", "Unassigned connection")) {
+                    Text("ID · " + String(entry.identity.pair.uuidString.prefix(8)))
+                    Text(tr("Сверьте ID на детском iPhone в разделе «Связь с опекуном». Выберите профиль для этой связи. Правила и очередь сохранятся.",
+                            "Match the ID under Guardian connection on the child’s iPhone. Assign this connection to keep its rules and queue."))
+                        .font(.caption)
+                    ForEach(profiles.profiles) { profile in
+                        if family.archive.entry(for: profile.id) == nil {
+                            Button(profile.name) { assignment = Assignment(pair: entry.identity.pair, profile: profile) }
+                        }
+                    }
+                }
+            }
+            Section {
+                ForEach(profiles.profiles) { profile in
+                    let device = family.device(for: profile.id)
+                    NavigationLink {
+                        DeviceForm(role: .parent, link: device, name: profile.name)
+                            .id(device.id)
+                            .onAppear { profiles.selectActiveProfile(id: profile.id) }
+                    } label: {
+                        DeviceRow(profile: profile, link: device)
+                    }
+                    .disabled(!unassigned.isEmpty && device.state == nil)
+                }
+            } header: {
+                Text(tr("Выберите ребёнка", "Select a child"))
+            } footer: {
+                Text(tr("Для каждого профиля нужен отдельный iPhone и отдельная учётная запись iCloud. Отправленные правила сохраняются при смене профиля.",
+                        "Each profile needs its own iPhone and iCloud account. Sent rules are kept when you switch profiles."))
+            }
+            NavigationLink {
+                ChildProfilesView()
+            } label: {
+                Label(tr("Управление профилями", "Manage profiles"), systemImage: "person.2")
+            }
+        }
+        .navigationTitle(tr("Устройства детей", "Children’s devices"))
+        .task { _ = await family.refresh() }
+        .refreshable { _ = await family.refresh() }
+        .confirmationDialog(tr("Назначить связь выбранному профилю?", "Assign connection to this profile?"),
+                            isPresented: Binding(get: { assignment != nil }, set: { if !$0 { assignment = nil } }),
+                            titleVisibility: .visible, presenting: assignment) { choice in
+            Button(choice.profile.name + " · " + String(choice.pair.uuidString.prefix(8))) {
+                do { try family.assign(pair: choice.pair, to: choice.profile.id) }
+                catch { assignmentFailed = true }
+            }
+        }
+        .alert(tr("Не удалось назначить профиль. Дождитесь обновления и повторите попытку.",
+                  "Could not assign profile. Wait for refresh to finish and try again."), isPresented: $assignmentFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+}
+
+private struct DeviceRow: View {
+    let profile: ChildProfile
+    @ObservedObject var link: DeviceLink
+    @ObservedObject private var language = LocalizationManager.shared
+    private func tr(_ ru: String, _ en: String) -> String { language.tr(ru, en) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(profile.name, systemImage: profile.avatarSymbol).font(.headline)
+            if let state = link.state {
+                Text("ID · " + String(state.identity.pair.uuidString.prefix(8)) + " · " + status(state))
+                    .foregroundStyle(.secondary)
+                if state.receipt.request != nil && state.receipt.request != state.latest?.handledRequest &&
+                    state.latest?.disconnect != true {
+                    Label(tr("Просит ещё 30 минут", "Requests 30 more minutes"), systemImage: "clock")
+                }
+            } else {
+                Text(tr("Подключить iPhone", "Connect iPhone")).foregroundStyle(.secondary)
+            }
+            if link.failure != nil {
+                Text(tr("Проверьте связь", "Check connection")).foregroundStyle(.red)
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func status(_ state: LinkState) -> String {
+        if !state.connected { return tr("Приглашение", "Invited") }
+        if state.outbox.pending != nil { return tr("В очереди", "Queued") }
+        if state.receipt.result == .released { return tr("Правила сняты", "Rules removed") }
+        if state.receipt.result == .permissionRequired { return tr("Нужно разрешение", "Permission required") }
+        if state.receipt.result == .failed { return tr("Ошибка правил", "Rules failed") }
+        if state.lastSent?.stamp != state.receipt.stamp { return tr("Ожидаем ответа", "Awaiting reply") }
+        return tr("Связь установлена", "Paired")
+    }
+}
+
+private struct DeviceForm: View {
+    let role: UserRole
+    @ObservedObject var link: DeviceLink
+    let name: String?
     @ObservedObject private var language = LocalizationManager.shared
     @State private var email = ""
     @State private var code = ""
-    @State private var confirmRelease = false
+    @State private var releaseTarget: LinkState?
     @State private var confirmJoin = false
 
     private func tr(_ ru: String, _ en: String) -> String { language.tr(ru, en) }
@@ -107,25 +243,25 @@ struct FamilyLinkView: View {
                     invitation(state)
                 } else if role == .parent {
                     if state.latest?.disconnect != true {
-                        RemoteEditor(state: state)
-                            .id(state.latest?.stamp.change)
+                        RemoteEditor(state: state, link: link, name: name ?? "")
+                            .id([state.identity.pair, state.latest?.stamp.change, state.receipt.request])
                     }
                     Section {
                         if state.lastSent?.disconnect == true {
                             if state.receipt.result == .released && state.receipt.stamp == state.lastSent?.stamp {
-                                Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish() } }
+                                Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish(pair: state.identity.pair) } }
                             } else {
                                 Text(tr("Ожидаем снятия правил на iPhone ребёнка.", "Waiting for the child’s iPhone to remove rules."))
                             }
                         } else if state.outbox.pending == nil {
-                            Button(tr("Отключить устройство", "Disconnect device"), role: .destructive) { confirmRelease = true }
+                            Button(tr("Отключить устройство", "Disconnect device"), role: .destructive) { releaseTarget = state }
                         }
                     }
                 } else if state.receipt.result == .released {
                     Text(tr("После отключения у опекуна заверши отключение здесь.", "Finish here once the guardian has disconnected."))
-                    Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish() } }
+                    Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish(pair: state.identity.pair) } }
                 } else {
-                    Button(tr("Попросить ещё 30 минут", "Ask for 30 more minutes")) { Task { await link.ask() } }
+                    Button(tr("Попросить ещё 30 минут", "Ask for 30 more minutes")) { Task { await link.ask(pair: state.identity.pair) } }
                         .disabled(state.receipt.request != nil)
                     if state.receipt.request != nil {
                         Text(state.dirty ? tr("В очереди", "Queued") : tr("Ожидаем ответа", "Waiting for a reply"))
@@ -140,13 +276,14 @@ struct FamilyLinkView: View {
             if link.working { ProgressView() }
         }
         .disabled(link.working)
-        .navigationTitle(role == .parent ? tr("iPhone ребёнка", "Child’s iPhone") : tr("Связь с опекуном", "Guardian connection"))
+        .navigationTitle(name ?? tr("Связь с опекуном", "Guardian connection"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await link.refresh() }
         .confirmationDialog(tr("Снять удалённые правила и отключить iPhone?", "Remove remote rules and disconnect?"),
-                            isPresented: $confirmRelease, titleVisibility: .visible) {
-            Button(tr("Снять правила", "Remove rules"), role: .destructive) {
-                Task { await link.publish(RemoteRules(), disconnect: true) }
+                            isPresented: Binding(get: { releaseTarget != nil }, set: { if !$0 { releaseTarget = nil } }),
+                            titleVisibility: .visible, presenting: releaseTarget) { target in
+            Button(tr("Снять правила", "Remove rules") + " · " + (name ?? ""), role: .destructive) {
+                Task { await link.publish(RemoteRules(), from: target, disconnect: true) }
             }
         }
         .confirmationDialog(tr("Опекун сможет управлять лимитами и блокировками. Продолжить?", "This guardian will control limits and blocking. Continue?"),
@@ -188,11 +325,11 @@ struct FamilyLinkView: View {
             }
             if role == .parent {
                 codeField
-                Button(tr("Подтвердить ответный код", "Confirm return code")) { Task { await link.confirm(code: code) } }
+                Button(tr("Подтвердить ответный код", "Confirm return code")) { Task { await link.confirm(code: code, pair: state.identity.pair) } }
                     .disabled(code.isEmpty)
-                Button(tr("Отменить приглашение", "Cancel invitation"), role: .destructive) { Task { await link.finish() } }
+                Button(tr("Отменить приглашение", "Cancel invitation"), role: .destructive) { Task { await link.finish(pair: state.identity.pair) } }
             } else if link.failure == .invitation {
-                Button(tr("Убрать отменённое приглашение", "Clear cancelled invitation")) { Task { await link.finish() } }
+                Button(tr("Убрать отменённое приглашение", "Clear cancelled invitation")) { Task { await link.finish(pair: state.identity.pair) } }
             }
         }
     }
@@ -247,6 +384,7 @@ struct FamilyLinkView: View {
     private func message(_ error: LinkFailure) -> String {
         switch error {
         case .account: return tr("Войдите в исходную учётную запись iCloud.", "Sign in to the original iCloud account.")
+        case .duplicatePeer: return tr("Эта учётная запись iCloud уже связана с другим профилем.", "This iCloud account is already linked to another profile.")
         case .invitation: return tr("Проверьте код, адрес iCloud и доступ к приглашению.", "Check the code, iCloud email and invitation access.")
         case .authorization: return tr("Проверьте роль и разрешение Screen Time.", "Check role and Screen Time access.")
         case .conflict: return tr("Конфликт настроек. Проверьте локальные правила и состояние связи на обоих iPhone.", "Conflict. Check local rules and connection on both phones.")

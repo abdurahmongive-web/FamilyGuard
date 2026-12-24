@@ -1,12 +1,7 @@
 import CloudKit
 import UIKit
 
-struct LinkIdentity: Codable {
-    let pair: UUID
-    let role: UserRole
-    let account: String
-    let peer: String
-
+extension LinkIdentity {
     func zone(outgoing: Bool) -> CKRecordZone.ID {
         let rules = (role == .parent) == outgoing
         return CKRecordZone.ID(zoneName: (rules ? "Rules-" : "Replies-") + pair.uuidString,

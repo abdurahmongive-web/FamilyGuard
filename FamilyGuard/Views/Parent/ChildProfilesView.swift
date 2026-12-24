@@ -16,7 +16,7 @@ public struct ChildProfilesView: View {
     @State private var showAddSheet = false
     @State private var editingProfile: ChildProfile?
     @State private var showPaywall = false
-    @State private var showCannotDeleteLastAlert = false
+    @State private var showCannotDeleteAlert = false
 
     public init() {}
 
@@ -93,14 +93,14 @@ public struct ChildProfilesView: View {
             PaywallView()
         }
         .alert(
-            localizationManager.tr("Нельзя удалить единственный профиль", "Cannot Delete Only Profile"),
-            isPresented: $showCannotDeleteLastAlert
+            localizationManager.tr("Не удалось удалить профиль", "Cannot delete profile"),
+            isPresented: $showCannotDeleteAlert
         ) {
             Button(localizationManager.tr("ОК", "OK"), role: .cancel) { }
         } message: {
             Text(localizationManager.tr(
-                "В приложении должен оставаться хотя бы один профиль ребёнка.",
-                "At least one child profile must remain."
+                "Оставьте хотя бы один профиль. Перед удалением связанного профиля отмените приглашение или завершите отключение iPhone.",
+                "Keep at least one profile. Cancel the invitation or finish disconnecting the iPhone before deleting its profile."
             ))
         }
     }
@@ -210,7 +210,7 @@ public struct ChildProfilesView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 if !childProfileService.deleteProfile(id: profile.id) {
-                    showCannotDeleteLastAlert = true
+                    showCannotDeleteAlert = true
                 }
             } label: {
                 Label(localizationManager.tr("Удалить", "Delete"), systemImage: "trash")

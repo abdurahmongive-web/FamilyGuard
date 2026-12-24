@@ -2,68 +2,147 @@ import SwiftUI
 import CloudKit
 import FamilyControls
 
-struct LinkState: Codable {
-    let identity: LinkIdentity
-    var invitation: URL?
-    var connected = false
-    var outbox = LinkOutbox()
-    var lastSent: LinkEnvelope?
-    var receipt: LinkReceipt
-    var reportedAt: Date?
-    var dirty = false
-    var installed: LinkStamp?
-    var lastReceived: LinkEnvelope?
-
-    init(_ link: LinkIdentity) {
-        identity = link
-        receipt = LinkReceipt(pair: link.pair)
-    }
-
-    var code: String { invitation?.dataRepresentation.base64EncodedString() ?? "" }
-    var latest: LinkEnvelope? { outbox.pending ?? lastSent }
-}
-
 @MainActor
 final class FamilyLink: ObservableObject {
     static let shared = FamilyLink()
+    @Published private(set) var archive = LinkArchive()
+    private(set) var blocked = false
+    private var devices: [UUID?: DeviceLink] = [:]
+    fileprivate var inviting = false
+    private let file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
+
+    private init() {
+        do { archive = try JSONDecoder().decode(LinkArchive.self, from: Data(contentsOf: file)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
+        catch { blocked = true }
+    }
+
+    var allowsRoleChange: Bool {
+        !blocked && archive.entries.isEmpty && !devices.values.contains { $0.working }
+    }
+
+    func canDeleteProfile(_ id: UUID) -> Bool {
+        !blocked && archive.entry(for: id) == nil && devices[id]?.working != true
+    }
+
+    func device(for profileID: UUID?) -> DeviceLink {
+        if let existing = devices[profileID] { return existing }
+        let device = DeviceLink(family: self, profileID: profileID, state: archive.entry(for: profileID))
+        devices[profileID] = device
+        return device
+    }
+
+    fileprivate func current(_ device: DeviceLink) -> Bool {
+        !blocked && devices[device.profileID] === device
+    }
+
+    fileprivate func save(_ value: LinkState?, from device: DeviceLink) throws {
+        guard current(device), value == nil || value?.profileID == device.profileID else { throw LinkFailure.conflict }
+        try persist(archive.replacing(device.state, with: value))
+    }
+
+    func assign(pair: UUID, to profileID: UUID) throws {
+        guard let old = archive.entries.first(where: { $0.identity.pair == pair }),
+              devices[old.profileID]?.working != true, canDeleteProfile(profileID)
+        else { throw LinkFailure.conflict }
+        let profiles = Set(ChildProfileService.shared.profiles.map(\.id))
+        try persist(archive.assigning(pair: pair, to: profileID, profiles: profiles))
+        devices.removeValue(forKey: old.profileID)?.cancelRetry()
+        devices.removeValue(forKey: profileID)?.cancelRetry()
+        let device = device(for: profileID)
+        Task { await device.refresh() }
+    }
+
+    private func persist(_ updated: LinkArchive) throws {
+        guard !blocked else { throw LinkFailure.storage }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(updated).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            archive = updated
+            var url = file
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try url.setResourceValues(flags)
+        } catch {
+            // If the write succeeded but file protection metadata failed, stop
+            // further changes until the committed archive is reloaded.
+            blocked = true
+            objectWillChange.send()
+            throw LinkFailure.storage
+        }
+    }
+
+    func authorizationChanged(_ status: AuthorizationStatus) async {
+        guard archive.entries.first?.identity.role == .child else { return }
+        await device(for: nil).authorizationChanged(status)
+    }
+
+    @discardableResult
+    func refresh() async -> Bool {
+        guard !blocked else { return false }
+        let tasks = archive.entries.map { entry in
+            let device = device(for: entry.profileID)
+            return Task { @MainActor in
+                await device.refresh()
+                return device.failure == nil
+            }
+        }
+        var success = true
+        for task in tasks {
+            if !(await task.value) { success = false }
+        }
+        return success
+    }
+
+    // A shared-database subscription covers all pairs for one iCloud account.
+    private var subscription: (account: String, task: Task<Bool, Never>)?
+    fileprivate func subscribe(_ cloud: LinkCloud, account: String) async -> Bool {
+        if let subscription, subscription.account == account { return await subscription.task.value }
+        let task = Task {
+            do { try await cloud.subscribe(); return true }
+            catch { return false }
+        }
+        subscription = (account, task)
+        let success = await task.value
+        if !success && subscription?.account == account { subscription = nil }
+        return success
+    }
+}
+
+@MainActor
+final class DeviceLink: ObservableObject, Identifiable {
+    let id = UUID()
+    let profileID: UUID?
+    private unowned let family: FamilyLink
     @Published private(set) var state: LinkState?
     @Published private(set) var working = false
     @Published private(set) var failure: LinkFailure?
     @Published private(set) var lastCheck: Date?
     @Published private(set) var backgroundUnavailable = false
-    private var subscribed = false
-    private var blocked = false
-    var allowsRoleChange: Bool { !blocked && !working && state == nil }
     private var busyAgain = false
     private var permissionLossPending = false
     private var retryTask: Task<Void, Never>?
     private var retryCount = 0
-    private let file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
 
-    private init() {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        do { state = try JSONDecoder().decode(LinkState.self, from: Data(contentsOf: file)) }
-        catch { blocked = true; failure = .storage }
+    fileprivate init(family: FamilyLink, profileID: UUID?, state: LinkState?) {
+        self.family = family
+        self.profileID = profileID
+        self.state = state
+    }
+
+    fileprivate func cancelRetry() {
+        retryTask?.cancel()
+        retryTask = nil
+        retryCount = 0
     }
 
     private func save(_ value: LinkState?) throws {
-        do {
-            if let value {
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try JSONEncoder().encode(value).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                var url = file
-                var flags = URLResourceValues()
-                flags.isExcludedFromBackup = true
-                try url.setResourceValues(flags)
-            } else if FileManager.default.fileExists(atPath: file.path) {
-                try FileManager.default.removeItem(at: file)
-            }
-            state = value
-        } catch { throw LinkFailure.storage }
+        try family.save(value, from: self)
+        state = value
     }
 
     private func perform(_ role: UserRole, _ operation: (LinkCloud) async throws -> Void) async {
-        guard !working, !blocked else { return }
+        guard !working, family.current(self) else { return }
         working = true
         failure = nil
         defer {
@@ -74,9 +153,7 @@ final class FamilyLink: ObservableObject {
             } else if failure == .unavailable {
                 scheduleRetry()
             } else {
-                retryTask?.cancel()
-                retryTask = nil
-                retryCount = 0
+                cancelRetry()
             }
         }
         do {
@@ -99,20 +176,27 @@ final class FamilyLink: ObservableObject {
     }
 
     func invite(email: String) async {
-        guard state == nil else { return }
+        guard state == nil, let profileID, ChildProfileService.shared.profiles.contains(where: { $0.id == profileID })
+        else { return }
+        guard !family.inviting else { failure = .conflict; return }
+        family.inviting = true
+        defer { family.inviting = false }
         await perform(.parent) { cloud in
             let owner = try await cloud.account()
             let peer = try await cloud.resolve(email)
             guard owner != peer else { throw LinkFailure.invitation }
             let link = LinkIdentity(pair: UUID(), role: .parent, account: owner, peer: peer)
-            var value = LinkState(link)
+            var value = LinkState(link, profileID: profileID)
+            guard family.archive.entries.allSatisfy({ $0.identity.account == owner }) else { throw LinkFailure.account }
+            guard !family.archive.entries.contains(where: { $0.identity.peer == peer }) else { throw LinkFailure.duplicatePeer }
+            _ = try family.archive.replacing(nil, with: value)
             value.invitation = try await cloud.offer(link)
             try save(value)
         }
     }
 
     func join(email: String, code: String) async {
-        guard state == nil else { return }
+        guard state == nil, profileID == nil, family.archive.entries.isEmpty else { return }
         await perform(.child) { cloud in
             let storage = AppGroupStorage.shared
             guard storage.isAppGroupAvailable, storage.loadLimits().isEmpty, storage.loadSchedules().isEmpty,
@@ -129,8 +213,8 @@ final class FamilyLink: ObservableObject {
         }
     }
 
-    func confirm(code: String) async {
-        guard var value = state, !value.connected else { return }
+    func confirm(code: String, pair: UUID) async {
+        guard var value = state, value.identity.pair == pair, !value.connected else { return }
         await perform(.parent) { cloud in
             let link = value.identity
             let accepted = try await cloud.accept(code, role: .parent, peer: link.peer, pair: link.pair)
@@ -142,23 +226,22 @@ final class FamilyLink: ObservableObject {
         }
     }
 
-    func publish(_ rules: RemoteRules, disconnect: Bool = false, answer: Bool = false) async {
-        guard !working, !blocked, var value = state, value.connected,
+    func publish(_ rules: RemoteRules, from displayed: LinkState, disconnect: Bool = false, answer: Bool = false) async {
+        guard !working, family.current(self), var value = state, value.connected,
               value.identity.role == .parent, value.lastSent?.disconnect != true,
               AppGroupStorage.shared.loadUserRole() == UserRole.parent.rawValue else { return }
         do {
             try rules.validate()
             let payload = try JSONEncoder().encode(rules)
             guard payload.count < 500_000 else { throw LinkFailure.invalidRules }
-            try value.outbox.enqueue(pair: value.identity.pair, rules: payload, disconnect: disconnect,
-                                     request: answer ? value.receipt.request : value.lastSent?.handledRequest)
+            try value.queue(payload, from: displayed, disconnect: disconnect, answer: answer)
             try save(value)
             await refresh()
         } catch { failure = (error as? LinkFailure) ?? .invalidRules }
     }
 
-    func ask() async {
-        guard !working, var value = state, value.connected, value.identity.role == .child,
+    func ask(pair: UUID) async {
+        guard !working, family.current(self), var value = state, value.identity.pair == pair, value.connected, value.identity.role == .child,
               value.receipt.request == nil, value.receipt.result != .released else { return }
         do {
             try value.receipt.askForTime()
@@ -193,13 +276,11 @@ final class FamilyLink: ObservableObject {
     }
 
     func refresh(automaticRetry: Bool = false) async {
-        guard let link = state?.identity else { return }
+        guard family.current(self), let link = state?.identity else { return }
         if working { busyAgain = true; return }
         guard link.role == .child || state?.connected == true else { return }
         if !automaticRetry {
-            retryTask?.cancel()
-            retryTask = nil
-            retryCount = 0
+            cancelRetry()
         }
         // Save a revocation even if the account check or network read fails.
         if link.role == .child, permissionLossPending || AuthorizationCenter.shared.authorizationStatus == .denied,
@@ -219,11 +300,7 @@ final class FamilyLink: ObservableObject {
     private func synchronize(_ cloud: LinkCloud) async throws {
         guard var value = state else { return }
         let link = value.identity
-        if !subscribed {
-            do { try await cloud.subscribe(); subscribed = true }
-            catch { backgroundUnavailable = true }
-            if subscribed { backgroundUnavailable = false }
-        }
+        backgroundUnavailable = !(await family.subscribe(cloud, account: link.account))
         if link.role == .child && value.receipt.result == .released && !value.dirty { return }
         let record = try await cloud.read(link)
         guard try await cloud.account() == link.account, state?.identity.pair == link.pair,
@@ -280,8 +357,8 @@ final class FamilyLink: ObservableObject {
 
     // A connected guardian first sends a release snapshot and waits for the
     // child's exact receipt. Loss of connectivity never removes restrictions.
-    func finish() async {
-        guard let value = state else { return }
+    func finish(pair: UUID) async {
+        guard let value = state, value.identity.pair == pair else { return }
         let link = value.identity
         await perform(link.role) { cloud in
             if link.role == .parent {
@@ -312,8 +389,8 @@ final class LinkAppDelegate: NSObject, UIApplicationDelegate {
         else { completionHandler(.noData); return }
         Task { @MainActor in
             let link = FamilyLink.shared
-            await link.refresh()
-            completionHandler(link.failure == nil ? .newData : .failed)
+            let success = await link.refresh()
+            completionHandler(success ? .newData : .failed)
         }
     }
 }

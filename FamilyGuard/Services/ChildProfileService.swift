@@ -89,7 +89,7 @@ public final class ChildProfileService: ObservableObject {
 
     @discardableResult
     public func deleteProfile(id: UUID) -> Bool {
-        guard profiles.count > 1,
+        guard profiles.count > 1, FamilyLink.shared.canDeleteProfile(id),
               let index = profiles.firstIndex(where: { $0.id == id }) else {
             return false
         }
