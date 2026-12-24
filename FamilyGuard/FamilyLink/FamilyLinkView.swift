@@ -133,8 +133,20 @@ struct FamilyLinkView: View {
         Section {
             Label(tr("Связь", "Link") + " · " + String(state.identity.pair.uuidString.prefix(8)), systemImage: "link")
             Text(summary(state)).font(.subheadline)
+            if state.receipt.result == .permissionRequired {
+                Text(role == .parent
+                     ? tr("Проверьте доступ к Экранному времени на iPhone ребёнка. После отзыва доступа заново выберите приложения и отправьте правила.",
+                          "Check Screen Time access on the child’s iPhone. After revocation, select the apps again and resend the rules.")
+                     : tr("Попросите опекуна проверить доступ к Экранному времени и повторно отправить правила.",
+                          "Ask your guardian to check Screen Time access and resend the rules."))
+                    .foregroundStyle(.red)
+            }
+            if role == .parent, let reportedAt = state.reportedAt {
+                Text(tr("Последний ответ iPhone ребёнка в iCloud — ", "Last child reply in iCloud — ") + reportedAt.formatted())
+                    .font(.caption)
+            }
             if let date = link.lastCheck {
-                Text(tr("Последняя проверка ", "Last checked ") + date.formatted()).font(.caption)
+                Text(tr("Последняя проверка iCloud — ", "Last iCloud check — ") + date.formatted()).font(.caption)
             }
             if link.backgroundUnavailable { Text(tr("Откройте приложение на обоих телефонах для обновления.", "Open the app on both phones to refresh.")) }
             if role == .child || state.connected {
@@ -152,9 +164,14 @@ struct FamilyLinkView: View {
         }
         switch state.receipt.result {
         case .ready: return tr("Ожидаем правила", "Waiting for rules")
-        case .installed: return tr("iPhone принял настройки Screen Time", "iPhone accepted Screen Time settings")
+        case .installed:
+            if role == .parent {
+                return tr("iPhone ребёнка подтвердил принятие правил. Текущее состояние защиты может измениться.",
+                          "The child’s iPhone acknowledged the rules. Current protection may have changed.")
+            }
+            return tr("Настройки Screen Time приняты", "Screen Time settings accepted")
         case .failed: return tr("Не удалось применить все правила", "Some rules could not be applied")
-        case .permissionRequired: return tr("Проверьте разрешение Screen Time ребёнка", "Check child Screen Time authorization")
+        case .permissionRequired: return tr("Защита не подтверждена", "Protection unconfirmed")
         case .released: return tr("Удалённые правила сняты", "Remote rules removed")
         }
     }

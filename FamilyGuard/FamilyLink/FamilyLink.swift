@@ -9,6 +9,7 @@ struct LinkState: Codable {
     var outbox = LinkOutbox()
     var lastSent: LinkEnvelope?
     var receipt: LinkReceipt
+    var reportedAt: Date?
     var dirty = false
     var installed: LinkStamp?
     var lastReceived: LinkEnvelope?
@@ -33,6 +34,9 @@ final class FamilyLink: ObservableObject {
     private var subscribed = false
     private var blocked = false
     private var busyAgain = false
+    private var permissionLossPending = false
+    private var retryTask: Task<Void, Never>?
+    private var retryCount = 0
     private let file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
 
     private init() {
@@ -66,6 +70,12 @@ final class FamilyLink: ObservableObject {
             if busyAgain {
                 busyAgain = false
                 Task { await refresh() }
+            } else if failure == .unavailable {
+                scheduleRetry()
+            } else {
+                retryTask?.cancel()
+                retryTask = nil
+                retryCount = 0
             }
         }
         do {
@@ -150,17 +160,58 @@ final class FamilyLink: ObservableObject {
         guard !working, var value = state, value.connected, value.identity.role == .child,
               value.receipt.request == nil, value.receipt.result != .released else { return }
         do {
-            value.receipt.request = UUID()
+            try value.receipt.askForTime()
             value.dirty = true
             try save(value)
             await refresh()
-        } catch { failure = .storage }
+        } catch { failure = (error as? LinkFailure) ?? .storage }
     }
 
-    func refresh() async {
+    // Retry transient failures while the app can run. A push, foreground
+    // refresh or manual refresh can always start a new series of attempts.
+    private func scheduleRetry() {
+        let delays: [UInt64] = [3, 10, 30, 60]
+        guard let value = state, value.connected || value.identity.role == .child,
+              retryTask == nil, retryCount < delays.count else { return }
+        let delay = delays[retryCount]
+        let pair = value.identity.pair
+        retryCount += 1
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) }
+            catch { return }
+            guard let self, !Task.isCancelled, self.state?.identity.pair == pair else { return }
+            self.retryTask = nil
+            await self.refresh(automaticRetry: true)
+        }
+    }
+
+    func authorizationChanged(_ status: AuthorizationStatus) async {
+        guard state?.identity.role == .child else { return }
+        if status == .denied { permissionLossPending = true }
+        await refresh()
+    }
+
+    func refresh(automaticRetry: Bool = false) async {
         guard let link = state?.identity else { return }
         if working { busyAgain = true; return }
         guard link.role == .child || state?.connected == true else { return }
+        if !automaticRetry {
+            retryTask?.cancel()
+            retryTask = nil
+            retryCount = 0
+        }
+        // Save a revocation even if the account check or network read fails.
+        if link.role == .child, permissionLossPending || AuthorizationCenter.shared.authorizationStatus == .denied,
+           var value = state {
+            do {
+                try value.receipt.recordPermissionLoss()
+                if value.receipt != state?.receipt {
+                    value.dirty = true
+                    try save(value)
+                }
+                permissionLossPending = false
+            } catch { failure = (error as? LinkFailure) ?? .storage; return }
+        }
         await perform(link.role) { cloud in try await synchronize(cloud) }
     }
 
@@ -178,21 +229,18 @@ final class FamilyLink: ObservableObject {
               AppGroupStorage.shared.loadUserRole() == link.role.rawValue else { throw LinkFailure.account }
         let data = record["payload"] as? Data
         if link.role == .parent {
-            if let data {
-                let receipt = try JSONDecoder().decode(LinkReceipt.self, from: data)
-                if try receipt.accepts(for: link.pair, sent: value.lastSent?.stamp, after: value.receipt) {
-                    value.receipt = receipt
-                    try save(value)
-                }
+            let sync = GuardianSync(outbox: value.outbox, lastSent: value.lastSent,
+                                    receipt: value.receipt, reportedAt: value.reportedAt)
+            let incoming = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
+            let updated = try await sync.reconcile(pair: link.pair, incoming: incoming,
+                                                   modifiedAt: record.modificationDate) { next, check in
+                try await cloud.send(link, payload: JSONEncoder().encode(next), check: check)
             }
-            if let next = value.outbox.pending {
-                try await cloud.send(link, payload: JSONEncoder().encode(next)) { data in
-                    let current = try data.map { try JSONDecoder().decode(LinkEnvelope.self, from: $0) }
-                    return try value.outbox.needsWrite(over: current)
-                }
-                value.lastSent = next
-                value.outbox.previous = next.stamp
-                value.outbox.pending = nil
+            if value.outbox.pending != nil || updated.receipt != value.receipt || updated.reportedAt != value.reportedAt {
+                value.lastSent = updated.lastSent
+                value.outbox = updated.outbox
+                value.receipt = updated.receipt
+                value.reportedAt = updated.reportedAt
                 try save(value)
             }
         } else {
@@ -202,7 +250,11 @@ final class FamilyLink: ObservableObject {
                 try save(value)
             }
             if value.dirty {
-                try await cloud.send(link, payload: JSONEncoder().encode(value.receipt)) { _ in true }
+                let reply = value.receipt
+                try await cloud.send(link, payload: JSONEncoder().encode(reply)) { data in
+                    let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
+                    return try reply.needsWrite(over: current)
+                }
                 value.dirty = false
                 try save(value)
             }
@@ -246,6 +298,7 @@ final class FamilyLink: ObservableObject {
             }
             try await cloud.revoke(link)
             try save(nil)
+            permissionLossPending = false
             lastCheck = nil
         }
     }

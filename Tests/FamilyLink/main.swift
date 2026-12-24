@@ -99,3 +99,85 @@ let oldStatus = LinkReceipt(pair: pair, stamp: release.stamp, result: .installed
 let acceptsOldStatus = try oldStatus.accepts(for: pair, sent: release.stamp, after: released)
 precondition(!acceptsOldStatus)
 print("Passed: offline commit, competing writer, delayed replies, payload mutation and release replay")
+
+// Exercise the same reconciliation as the iPhone, including the conditional
+// write and the save boundary. Lose the response after committing to the server.
+@MainActor
+func testGuardianSync() async throws {
+    let id = UUID()
+    var disk = GuardianSync(outbox: LinkOutbox(), lastSent: nil, receipt: LinkReceipt(pair: id))
+    var server: Data?
+    var writeCount = 0
+    var receiver = LinkReceipt(pair: id)
+    var applied: LinkStamp?
+    for index in 1...3 {
+        try disk.outbox.enqueue(pair: id, rules: Data([UInt8(index)]), disconnect: index == 3, request: nil)
+        let pending = disk.outbox.pending!
+        do {
+            _ = try await disk.reconcile(pair: id, incoming: receiver, modifiedAt: nil) { next, check in
+                guard try check(server) else { fatalError("Missed a new write") }
+                server = try JSONEncoder().encode(next)
+                writeCount += 1
+                throw LinkFailure.unavailable
+            }
+            fatalError("Swallowed a network error")
+        } catch LinkFailure.unavailable {}
+        disk.outbox = try JSONDecoder().decode(LinkOutbox.self, from: JSONEncoder().encode(disk.outbox))
+        precondition(disk.outbox.pending == pending)
+        try receiver.receive(pending, installed: &applied, authorized: true) {}
+        let date = Date()
+        // An acknowledgement cannot clear a queue if the server has different bytes.
+        let changed = LinkEnvelope(stamp: pending.stamp, rules: Data(), disconnect: pending.disconnect, handledRequest: nil)
+        let previous = try disk.lastSent.map { try JSONEncoder().encode($0) }
+        let invalidRecords: [Data?] = [try JSONEncoder().encode(changed), previous]
+        for invalid in invalidRecords {
+            do {
+                _ = try await disk.reconcile(pair: id, incoming: receiver, modifiedAt: date) { _, check in
+                    _ = try check(invalid)
+                }
+                fatalError("Trusted a reply without matching server bytes")
+            } catch LinkFailure.conflict {}
+        }
+        disk = try await disk.reconcile(pair: id, incoming: receiver, modifiedAt: date) { _, check in
+            if try check(server) { fatalError("Repeated an already committed command") }
+        }
+        precondition(disk.outbox.pending == nil && disk.lastSent == pending && disk.outbox.previous == pending.stamp)
+        precondition(disk.receipt == receiver && disk.reportedAt == date && writeCount == index)
+
+        if index == 1 {
+            let success = receiver
+            try receiver.askForTime()
+            let request = receiver.request
+            try receiver.recordPermissionLoss()
+            let revoked = receiver
+            try receiver.receive(pending, installed: &applied, authorized: true, previous: pending) {
+                fatalError("Re-certified a selection after revocation")
+            }
+            precondition(receiver == revoked && request != nil && receiver.request == request)
+            let shouldPost = try receiver.needsWrite(over: success)
+            let duplicate = try receiver.needsWrite(over: revoked)
+            precondition(shouldPost && !duplicate)
+            mustReject { _ = try success.needsWrite(over: revoked) }
+            let lossTime = date.addingTimeInterval(10)
+            disk = try await disk.reconcile(pair: id, incoming: receiver, modifiedAt: lossTime) { _, _ in fatalError() }
+            disk = try await disk.reconcile(pair: id, incoming: success, modifiedAt: date) { _, _ in fatalError() }
+            precondition(disk.receipt == revoked && disk.reportedAt == lossTime)
+            var conflicting = revoked
+            conflicting.result = .installed
+            mustReject { _ = try conflicting.accepts(for: id, sent: pending.stamp, after: revoked) }
+        }
+    }
+    precondition(receiver.result == .released)
+    try receiver.receive(disk.lastSent!, installed: &applied, authorized: false) { fatalError() }
+    precondition(receiver == disk.receipt)
+}
+try await testGuardianSync()
+
+let legacy = try JSONDecoder().decode(LinkReceipt.self, from: JSONEncoder().encode(current))
+precondition(legacy.sequence == nil)
+var lostAccess = legacy
+try lostAccess.recordPermissionLoss()
+let acceptsLoss = try lostAccess.accepts(for: pair, sent: next, after: legacy)
+let acceptsOldSuccess = try legacy.accepts(for: pair, sent: next, after: lostAccess)
+precondition(acceptsLoss && !acceptsOldSuccess)
+print("Passed: guardian reconnect, release, permission loss, request ordering, legacy migration")

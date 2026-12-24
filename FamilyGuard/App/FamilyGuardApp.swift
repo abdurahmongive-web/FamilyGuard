@@ -57,6 +57,9 @@ struct FamilyGuardApp: App {
                 .environmentObject(childProfileService)
                 .environmentObject(subscriptionService)
                 .environment(\.locale, Locale(identifier: localizationManager.currentLanguage.rawValue))
+                .onChange(of: familyControlsService.authorizationStatus) { status in
+                    Task { await FamilyLink.shared.authorizationChanged(status) }
+                }
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
                         Task { await FamilyLink.shared.refresh() }

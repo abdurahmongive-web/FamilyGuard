@@ -27,6 +27,38 @@ struct LinkReceipt: Codable, Equatable {
     var stamp: LinkStamp?
     var result: Result = .ready
     var request: UUID?
+    // Ordered independently of the policy revision. Missing on v1 devices.
+    var sequence: Int?
+
+    private mutating func advance() throws {
+        let current = sequence ?? 0
+        guard current >= 0, current < Int.max else { throw LinkFailure.conflict }
+        sequence = current + 1
+    }
+
+    mutating func askForTime() throws {
+        guard request == nil, result != .released else { throw LinkFailure.conflict }
+        try advance()
+        request = UUID()
+    }
+
+    mutating func recordPermissionLoss() throws {
+        guard stamp != nil, result != .released, result != .permissionRequired else { return }
+        try advance()
+        result = .permissionRequired
+    }
+
+    func needsWrite(over server: LinkReceipt?) throws -> Bool {
+        guard let server else { return true }
+        if self == server { return false }
+        guard server.pair == pair, server.result != .released else { throw LinkFailure.conflict }
+        if server.stamp != stamp {
+            guard let stamp, try stamp.delivery(for: pair, after: server.stamp) else { throw LinkFailure.conflict }
+        } else if try !accepts(for: pair, sent: stamp, after: server) {
+            throw LinkFailure.conflict
+        }
+        return true
+    }
 
     func confirms(_ policy: LinkStamp) -> Bool {
         pair == policy.pair && stamp == policy && result == .installed
@@ -35,7 +67,8 @@ struct LinkReceipt: Codable, Equatable {
     // A reply may be delayed or repeated. It can describe only the latest
     // policy that this guardian actually sent to this child.
     func accepts(for expectedPair: UUID, sent: LinkStamp?, after current: LinkReceipt?) throws -> Bool {
-        guard pair == expectedPair, stamp == nil || stamp?.pair == expectedPair else { throw LinkFailure.conflict }
+        guard pair == expectedPair, stamp == nil || stamp?.pair == expectedPair,
+              (stamp == nil) == (result == .ready), (sequence ?? 1) > 0 else { throw LinkFailure.conflict }
         guard stamp == sent else {
             if let stamp, let sent, stamp.revision < sent.revision { return false }
             if stamp == nil && sent != nil { return false }
@@ -43,10 +76,15 @@ struct LinkReceipt: Codable, Equatable {
         }
         guard let current else { return true }
         guard current.pair == pair else { throw LinkFailure.conflict }
-        if current.stamp == stamp &&
-            ((current.result == .released && result != .released) ||
-             (current.result == .installed && (result == .failed || result == .permissionRequired))) {
-            return false
+        if current.result == .released { return self == current }
+        guard current.stamp == stamp else { return true }
+        if let known = current.sequence {
+            guard let sequence, sequence >= known else { return false }
+            if sequence == known && self != current { throw LinkFailure.conflict }
+        } else if sequence == nil {
+            // Legacy replies cannot prove the order of two different statuses.
+            if current.result == .installed && result == .failed { return false }
+            if current.result == .permissionRequired && result == .installed { return false }
         }
         return true
     }
@@ -70,10 +108,20 @@ extension LinkReceipt {
         }
         let fresh = try message.stamp.delivery(for: pair, after: installed)
         if let seen = stamp { _ = try message.stamp.delivery(for: pair, after: seen) }
-        if result == .released && message.stamp != stamp { throw LinkFailure.conflict }
+        if result == .released {
+            guard message.stamp == stamp, message.disconnect else { throw LinkFailure.conflict }
+            return
+        }
+        let before = self
+        if stamp != message.stamp { sequence = nil }
+        guard (sequence ?? 0) < Int.max else { throw LinkFailure.conflict }
         stamp = message.stamp
         if !authorized {
             result = .permissionRequired
+        } else if !fresh && result == .permissionRequired {
+            // Previously installed selections may have been invalidated by revocation.
+            // Require a new policy instead of certifying the old one again.
+            return
         } else if fresh || result == .permissionRequired || result == .failed {
             do {
                 try apply()
@@ -83,6 +131,7 @@ extension LinkReceipt {
             } catch LinkFailure.authorization { result = .permissionRequired }
             catch { result = .failed }
         }
+        if self != before { try advance() }
     }
 }
 
@@ -108,5 +157,48 @@ struct LinkOutbox: Codable {
         }
         guard server?.stamp == previous else { throw LinkFailure.conflict }
         return true
+    }
+}
+
+// Work on a snapshot. The caller persists the entire result only after the
+// conditional CloudKit write (or verification of an earlier commit) succeeds.
+struct GuardianSync {
+    var outbox: LinkOutbox
+    var lastSent: LinkEnvelope?
+    var receipt: LinkReceipt
+    var reportedAt: Date?
+
+    @MainActor
+    func reconcile(pair: UUID, incoming: LinkReceipt?, modifiedAt: Date?,
+                   send: (LinkEnvelope, (Data?) throws -> Bool) async throws -> Void) async throws -> GuardianSync {
+        guard receipt.pair == pair, outbox.previous == lastSent?.stamp,
+              lastSent == nil || lastSent?.stamp.pair == pair else { throw LinkFailure.conflict }
+        var updated = self
+        let pending = outbox.pending
+        let answersPending = pending != nil && incoming?.stamp == pending?.stamp
+        let expected = answersPending ? pending : lastSent
+        if let incoming, try incoming.accepts(for: pair, sent: expected?.stamp, after: receipt) {
+            guard !(incoming.result == .released && expected?.disconnect != true),
+                  !(incoming.result == .installed && expected?.disconnect == true) else {
+                throw LinkFailure.conflict
+            }
+            updated.receipt = incoming
+            updated.reportedAt = modifiedAt
+        }
+        if let pending {
+            guard pending.stamp.pair == pair, lastSent?.disconnect != true,
+                  try pending.stamp.delivery(for: pair, after: outbox.previous) else { throw LinkFailure.conflict }
+            try await send(pending) { data in
+                let server = try data.map { try JSONDecoder().decode(LinkEnvelope.self, from: $0) }
+                // A reply alone cannot prove that our pending bytes were committed.
+                if answersPending && server != pending { throw LinkFailure.conflict }
+                if server != pending && server != lastSent { throw LinkFailure.conflict }
+                return try outbox.needsWrite(over: server)
+            }
+            updated.lastSent = pending
+            updated.outbox.previous = pending.stamp
+            updated.outbox.pending = nil
+        }
+        return updated
     }
 }
