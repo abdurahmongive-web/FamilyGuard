@@ -54,9 +54,12 @@ jobs:
           xcodegen generate
           PHONE=$(xcodebuild -project StoreChecks.xcodeproj -scheme StoreChecks -showdestinations 2>/dev/null | sed -nE '/platform:iOS Simulator,.*name:iPhone/s/.*id:([A-F0-9a-f-]{36}),.*/\1/p' | sed -n '1p')
           if [ -z "$PHONE" ]; then echo "::error::No matching iPhone simulator for StoreChecks"; exit 1; fi
-          if ! xcodebuild test -quiet -project StoreChecks.xcodeproj -scheme StoreChecks -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/FamilyGuardStoreChecks" -resultBundlePath "$RUNNER_TEMP/StoreKit.xcresult" > "$RUNNER_TEMP/store.log" 2>&1; then
+          if ! xcodebuild test -project StoreChecks.xcodeproj -scheme StoreChecks -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/FamilyGuardStoreChecks" -resultBundlePath "$RUNNER_TEMP/StoreKit.xcresult" > "$RUNNER_TEMP/store.log" 2>&1; then
             tail -n 60 "$RUNNER_TEMP/store.log"
+            if [ -e "$RUNNER_TEMP/StoreKit.xcresult" ]; then
+              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; summary=json.load(sys.stdin); [print("::error::" + str(f.get("testName")) + " " + str(f.get("failureText"))[:650].replace("\\n", " ")) for f in summary.get("testFailures", [])]' || true
+            fi
             grep -Ei 'error:|failed|failure|exception' "$RUNNER_TEMP/store.log" | tail -n 10 | cut -c 1-450 | sed 's/^/::error::/' || true
             exit 1
           fi
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["passedTests"] >= 1 and result["failedTests"] == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["passedTests"] >= 2 and result["failedTests"] == 0'

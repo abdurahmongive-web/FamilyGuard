@@ -33,26 +33,29 @@ final class StoreTests: XCTestCase {
     }
 
     @MainActor
-    func testMonthlyPlanLifecycle() async throws {
+    private func startSession() async throws -> SKTestSession {
         let session = try SKTestSession(configurationFileNamed: "FamilyGuard")
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
-        defer {
-            session.clearTransactions()
-            session.resetToDefaultState()
-        }
+        let service = SubscriptionService.shared
+        await service.updateCustomerProductStatus()
+        XCTAssertEqual(service.access, .free)
+        await service.loadProducts()
+        let product = try XCTUnwrap(service.monthlyProduct, "StoreKit configuration did not return a monthly product")
+        XCTAssertEqual(product.id, SubscriptionService.monthlyProductID)
+        XCTAssertFalse(product.displayPrice.isEmpty)
+        return session
+    }
 
+    @MainActor
+    func testMonthlyPlanLifecycle() async throws {
+        let session = try await startSession()
+        defer { session.clearTransactions() }
         let service = SubscriptionService.shared
         let profiles = ChildProfileService.shared
         let id = SubscriptionService.monthlyProductID
-        await service.updateCustomerProductStatus()
-        XCTAssertEqual(service.access, .free)
         XCTAssertFalse(profiles.addProfile(name: "Second"))
-        await service.loadProducts()
-        let product = try XCTUnwrap(service.monthlyProduct)
-        XCTAssertEqual(product.id, id)
-        XCTAssertFalse(product.displayPrice.isEmpty)
         await service.purchaseMonthly()
         XCTAssertTrue(service.isPro, service.statusMessage ?? "Purchase failed")
         XCTAssertTrue(profiles.addProfile(name: "Second"))
@@ -76,14 +79,22 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(profiles.profiles, saved)
         XCTAssertEqual(profiles.activeProfileID, activeID)
         XCTAssertFalse(profiles.addProfile(name: "Third"))
+    }
 
+    @MainActor
+    func testPendingApprovalAndRefund() async throws {
+        let session = try await startSession()
+        defer { session.clearTransactions() }
+        let service = SubscriptionService.shared
+        let profiles = ChildProfileService.shared
+        let saved = profiles.profiles
         session.askToBuyEnabled = true
         await service.purchaseMonthly()
         XCTAssertFalse(service.isPro, "Pending approval cannot grant access")
-        let pending = try XCTUnwrap(session.allTransactions().first { $0.identifier != first.identifier })
+        let pending = try XCTUnwrap(session.allTransactions().first)
         try session.approveAskToBuyTransaction(identifier: numericCast(pending.identifier))
         try await waitForAccess(true, "Ask to Buy approval")
-        let purchase = try XCTUnwrap(session.allTransactions().first { $0.identifier != first.identifier })
+        let purchase = try XCTUnwrap(session.allTransactions().first)
         try session.refundTransaction(identifier: numericCast(purchase.identifier))
         try await waitForAccess(false, "refund")
         XCTAssertFalse(profiles.canAddAnotherChild)
