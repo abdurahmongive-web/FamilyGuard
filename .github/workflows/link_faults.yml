@@ -51,6 +51,7 @@ jobs:
       - name: Test Pro purchases, restore, expiry, pending approval and refund with StoreKit
         working-directory: Tests/StoreKit
         run: |
+          python3 prepare_catalog.py
           xcodegen generate
           PHONE=$(xcodebuild -project StoreChecks.xcodeproj -scheme StoreChecks -showdestinations 2>/dev/null | sed -nE '/platform:iOS Simulator,.*name:iPhone/s/.*id:([A-F0-9a-f-]{36}),.*/\1/p' | sed -n '1p')
           if [ -z "$PHONE" ]; then echo "::error::No matching iPhone simulator for StoreChecks"; exit 1; fi
@@ -59,7 +60,7 @@ jobs:
             if [ -e "$RUNNER_TEMP/StoreKit.xcresult" ]; then
               xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; summary=json.load(sys.stdin); [print("::error::" + str(f.get("testName")) + " " + str(f.get("failureText"))[:650].replace("\\n", " ")) for f in summary.get("testFailures", [])]' || true
             fi
-            grep -Ei 'error:|failed|failure|exception' "$RUNNER_TEMP/store.log" | tail -n 10 | cut -c 1-450 | sed 's/^/::error::/' || true
+            grep -Ei 'error:|invalid product|^.*StoreHost.*(Error|failed)|exception' "$RUNNER_TEMP/store.log" | tail -n 6 | cut -c 1-450 | sed 's/^/::error::/' || true
             exit 1
           fi
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["passedTests"] >= 2 and result["failedTests"] == 0'

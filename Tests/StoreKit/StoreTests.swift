@@ -22,6 +22,7 @@ final class FamilyLink {
 }
 
 final class StoreTests: XCTestCase {
+    private enum TestError: Error { case empty }
     @MainActor
     private func waitForAccess(_ expected: Bool, _ reason: String) async throws {
         let service = SubscriptionService.shared
@@ -34,7 +35,7 @@ final class StoreTests: XCTestCase {
 
     @MainActor
     private func startSession() async throws -> SKTestSession {
-        let session = try SKTestSession(configurationFileNamed: "FamilyGuard")
+        let session = try SKTestSession(configurationFileNamed: "Monthly")
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
@@ -42,7 +43,16 @@ final class StoreTests: XCTestCase {
         await service.updateCustomerProductStatus()
         XCTAssertEqual(service.access, .free)
         await service.loadProducts()
-        let product = try XCTUnwrap(service.monthlyProduct, "StoreKit configuration did not return a monthly product")
+        if service.monthlyProduct == nil {
+            let raw = try await Product.products(for: [SubscriptionService.monthlyProductID])
+            guard let found = raw.first else {
+                XCTFail("Empty StoreKit catalog for \(SubscriptionService.monthlyProductID) at \(session.storefront)")
+                throw TestError.empty
+            }
+            await service.loadProducts()
+            XCTAssertNotNil(service.monthlyProduct, "Rejected \(found.id) type \(found.type) period \(String(describing: found.subscription?.subscriptionPeriod))")
+        }
+        let product = try XCTUnwrap(service.monthlyProduct)
         XCTAssertEqual(product.id, SubscriptionService.monthlyProductID)
         XCTAssertFalse(product.displayPrice.isEmpty)
         return session

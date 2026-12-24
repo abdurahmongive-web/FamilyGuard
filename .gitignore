@@ -4,3 +4,4 @@ build/
 *.xcworkspace
 Payload/
 *.ipa
+Tests/StoreKit/Monthly.storekit
