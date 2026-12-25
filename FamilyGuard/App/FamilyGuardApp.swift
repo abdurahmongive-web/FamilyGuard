@@ -68,12 +68,16 @@ struct FamilyGuardApp: App {
         }
     }
 
+    @ViewBuilder private var rootContent: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        screenshotContent
+        #else
+        currentContentView
+        #endif
+    }
+
     private var applicationContent: some View {
-            #if DEBUG && targetEnvironment(simulator)
-            screenshotContent
-            #else
-            currentContentView
-            #endif
+            rootContent
                 .environmentObject(appState)
                 .environmentObject(familyControlsService)
                 .environmentObject(managedSettingsService)
