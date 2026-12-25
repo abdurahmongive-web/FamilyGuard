@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/interface_before.yml
       - FamilyGuard/App/FamilyGuardApp.swift
+      - FamilyGuard/Views/**
+      - FamilyGuard/FamilyLink/FamilyLinkView.swift
 jobs:
   screenshots:
     runs-on: macos-15-intel
@@ -21,12 +23,12 @@ jobs:
           export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           xcodegen generate
           xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/FamilyGuardScreens" CODE_SIGNING_ALLOWED=NO
-      - name: Capture unchanged screens
+      - name: Capture current screens
         run: |
           set -euo pipefail
           PHONE=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); print(next(x["udid"] for items in d["devices"].values() for x in items if x.get("isAvailable") and "iPhone" in x["name"]))')
           APP="$RUNNER_TEMP/FamilyGuardScreens/Build/Products/Debug-iphonesimulator/FamilyGuard.app"
-          mkdir -p "$RUNNER_TEMP/interface-before"
+          mkdir -p "$RUNNER_TEMP/interface-current"
           xcrun simctl boot "$PHONE"
           xcrun simctl bootstatus "$PHONE" -b
           xcrun simctl status_bar "$PHONE" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
@@ -37,21 +39,25 @@ jobs:
             xcrun simctl install "$PHONE" "$UI_APP"
             echo 'Screenshot run installed UI-only app because unsigned extensions cannot be installed in this simulator.' >> "$GITHUB_STEP_SUMMARY"
           fi
-          for screen in parent profiles devices settings pro child-quests rewards child; do
+          for screen in parent child profiles devices settings pro child-quests rewards parent-dark child-dark; do
+            appearance=light
+            if [[ "$screen" == *-dark ]]; then appearance=dark; fi
+            xcrun simctl ui "$PHONE" appearance "$appearance"
             xcrun simctl terminate "$PHONE" com.familyguard.FamilyGuard || true
-            launch_output=$(xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "$screen")
+            launch_output=$(xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "${screen%-dark}" -familyguard.selectedLanguage ru -AppleLanguages "(ru)" -AppleLocale ru_RU)
             echo "$screen: $launch_output"
             sleep 8
             app_pid=${launch_output##*: }
             if ! ps -p "$app_pid" > /dev/null; then
               echo "FamilyGuard exited before capturing $screen" >&2
               xcrun simctl spawn "$PHONE" log show --last 20s --style compact --predicate 'process == "FamilyGuard"' | tail -n 80 || true
+              exit 1
             fi
-            xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/interface-before/$screen.png"
+            xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/interface-current/$screen.png"
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: familyguard-interface-before
-          path: ${{ runner.temp }}/interface-before/*.png
+          name: familyguard-interface-current
+          path: ${{ runner.temp }}/interface-current/*.png
           if-no-files-found: error

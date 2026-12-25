@@ -32,29 +32,19 @@ private struct LocalChildQuestsView: View {
         ScrollView {
             VStack(spacing: 20) {
                 
-                // Верхний блок
-                VStack(spacing: 8) {
-                    Image(systemName: "star.circle.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 60, height: 60)
-                        .foregroundColor(.yellow)
-                        .padding(.top, 16)
-                    
-                    Text(localizationManager.tr("Заработай время!", "Earn Extra Time!"))
-                        .font(.title2)
-                        .fontWeight(.bold)
-                    
-                    Text(localizationManager.tr(
-                        "Выполняй задания от опекуна и получай дополнительное время на игры.",
-                        "Complete quests from your guardian to earn extra screen time."
-                    ))
+                FamilySummary(night: true) {
+                    SummaryHeading(icon: "star.fill", title: localizationManager.tr("Мои задания", "My quests"),
+                                   value: localizationManager.tr("Больше времени", "Earn extra time"))
+                    Text(localizationManager.tr("Выполни задание и дождись подтверждения опекуна.",
+                                                "Finish a quest and wait for your guardian’s approval."))
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
                 }
-                
+                .padding(.horizontal, 16)
+
+                if rewardService.chores.isEmpty {
+                    Text(localizationManager.tr("Новых заданий пока нет", "No quests yet"))
+                        .foregroundStyle(.secondary)
+                }
                 // Список заданий для выполнения
                 VStack(spacing: 14) {
                     ForEach(rewardService.chores) { chore in
@@ -67,7 +57,8 @@ private struct LocalChildQuestsView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(localizationManager.tr("Мои квесты", "My Quests"))
+        .navigationTitle(localizationManager.tr("Задания и награды", "Quests & rewards"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -75,9 +66,11 @@ private struct ChildChoreCard: View {
     let chore: ChoreTask
     @ObservedObject var localizationManager: LocalizationManager
     let onMarkDone: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     
     var body: some View {
-        HStack(spacing: 14) {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             ZStack {
                 Circle()
                     .fill(Color.orange.opacity(0.12))
@@ -98,7 +91,7 @@ private struct ChildChoreCard: View {
                     .foregroundColor(.green)
             }
             
-            Spacer()
+            if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
             
             if chore.status == .pending {
                 Button(action: onMarkDone) {
@@ -107,8 +100,8 @@ private struct ChildChoreCard: View {
                         .fontWeight(.bold)
                         .foregroundColor(.white)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.blue)
+                        .frame(minHeight: 44)
+                        .background(Color.indigo)
                         .cornerRadius(10)
                 }
             } else if chore.status == .waitingApproval {
@@ -119,14 +112,13 @@ private struct ChildChoreCard: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
                     .font(.title3)
+                    .accessibilityLabel(localizationManager.tr("Одобрено", "Approved"))
             } else if chore.status == .rejected {
                 Text(localizationManager.tr("Отклонено", "Rejected"))
                     .font(.caption)
                     .foregroundColor(.red)
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
+        .familyCard()
     }
 }

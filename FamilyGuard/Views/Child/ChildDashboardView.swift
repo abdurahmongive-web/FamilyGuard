@@ -16,6 +16,7 @@ public struct ChildDashboardView: View {
     @ObservedObject private var streakService = HabitStreakService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
+    @ObservedObject private var family = FamilyLink.shared
     @State private var limits: [AppLimit] = []
     @State private var schedules: [BlockSchedule] = []
     @State private var showEmergencyRecovery: Bool = false
@@ -39,157 +40,60 @@ public struct ChildDashboardView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 24) {
-                    
-                    // Верхний позитивный баннер
-                    VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
                         Image(systemName: childProfileService.activeProfile?.avatarSymbol ?? "face.smiling.fill")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 72, height: 72)
-                            .foregroundColor(childProfileService.activeProfile?.color.swiftUIColor ?? .green)
-                            .padding(.top, 16)
-                        
-                        Text(greetingTitle)
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                        
-                        Text(localizationManager.tr(
-                            "FamilyGuard заботится о балансе твоего времени",
-                            "FamilyGuard helps keep your screen time balanced"
-                        ))
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        
-                        if parentalSettingsService.settings.isHabitStreakEnabled {
-                            HStack(spacing: 8) {
-                                Image(systemName: "flame.fill")
-                                    .foregroundColor(.orange)
-                                Text(localizationManager.tr(
-                                    "Серия без нарушений: \(streakService.streak.currentStreakDays) дн.",
-                                    "Clean streak: \(streakService.streak.currentStreakDays) d"
-                                ))
-                                    .font(.subheadline)
-                                    .fontWeight(.bold)
-                                    .foregroundColor(.orange)
+                            .font(.largeTitle)
+                            .foregroundColor(childProfileService.activeProfile?.color.swiftUIColor ?? .blue)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(greetingTitle)
+                                .font(.system(.title2, design: .rounded, weight: .bold))
+                            if parentalSettingsService.settings.isHabitStreakEnabled {
+                                Label(localizationManager.tr(
+                                    "Дней без нарушений — \(streakService.streak.currentStreakDays)",
+                                    "Clean streak · \(streakService.streak.currentStreakDays) d"
+                                ), systemImage: "flame.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color.orange.opacity(0.12))
-                            .cornerRadius(12)
                         }
                     }
-                    
+                    .padding(.vertical, 6)
+
+                    FamilySummary(night: true) {
+                        SummaryHeading(icon: "hourglass", title: timeCardHeader, value: timeHeadlineText)
+                        if managedSettingsService.isStudyFocusActive {
+                            Text(localizationManager.tr("Режим учёбы", "Study focus"))
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(.white.opacity(0.16), in: Capsule())
+                        }
+                        Divider().overlay(.white.opacity(0.25))
+                        Label(nextScheduleText, systemImage: "moon.stars.fill")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    NavigationLink {
+                        ChildQuestsView()
+                    } label: {
+                        destinationRow(icon: "star.fill", tint: .orange,
+                                       title: localizationManager.tr("Мои задания", "My quests"),
+                                       detail: localizationManager.tr("Выполняй задания и получай больше времени",
+                                                                      "Complete quests to earn extra time"))
+                    }
+                    .buttonStyle(.plain)
+
                     NavigationLink {
                         FamilyLinkView(role: .child)
                     } label: {
-                        Label(localizationManager.tr("Связь с опекуном", "Guardian connection"), systemImage: "link")
+                        destinationRow(icon: "link", tint: .blue,
+                                       title: localizationManager.tr("Связь с опекуном", "Guardian connection"),
+                                       detail: connectionText)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
 
-                    // Переход к квестам
-                    NavigationLink(destination: ChildQuestsView()) {
-                        HStack(spacing: 14) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.yellow.opacity(0.15))
-                                    .frame(width: 44, height: 44)
-                                Image(systemName: "star.circle.fill")
-                                    .foregroundColor(.yellow)
-                                    .font(.title2)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(localizationManager.tr("Заработай время!", "Earn Extra Time!"))
-                                    .font(.subheadline)
-                                    .fontWeight(.bold)
-                                    .foregroundColor(.primary)
-                                Text(localizationManager.tr("Выполняй задания от опекуна", "Complete quests from your guardian"))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(14)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground))
-                        .cornerRadius(16)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    
-                    // Карточка доступного времени / реального статуса лимитов
-                    VStack(spacing: 12) {
-                        HStack {
-                            Image(systemName: "hourglass")
-                                .foregroundColor(.blue)
-                            Text(timeCardHeader)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                        }
-                        
-                        HStack(alignment: .lastTextBaseline) {
-                            Text(timeHeadlineText)
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
-                                .foregroundColor(.primary)
-                            
-                            Spacer()
-                            
-                            StatusBadgeView(status: statusBadge.status, label: statusBadge.label)
-                        }
-                        
-                        ProgressView(value: progressValue)
-                            .tint(progressColor)
-                    }
-                    .padding(20)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground))
-                    .cornerRadius(20)
-                    .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 4)
-                    
-                    // Карточка ближайшего расписания
-                    HStack(spacing: 16) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.indigo.opacity(0.12))
-                                .frame(width: 50, height: 50)
-                            Image(systemName: "moon.stars.fill")
-                                .foregroundColor(.indigo)
-                                .font(.title3)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(localizationManager.tr("Расписание", "Schedules"))
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                            Text(nextScheduleText)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        
-                        Spacer()
-                    }
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground))
-                    .cornerRadius(16)
-                    
-                    // Информационный блок безопасности
-                    HStack(spacing: 12) {
-                        Image(systemName: "shield.checkmark.fill")
-                            .foregroundColor(.green)
-                        
-                        Text(localizationManager.tr(
-                            "Устройство находится под безопасной защитой опекуна.",
-                            "This device is protected by your guardian."
-                        ))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        Spacer()
-                    }
-                    .padding(14)
-                    .background(Color.green.opacity(0.08))
-                    .cornerRadius(12)
-                    
                     // Кнопка экстренного восстановления
                     Button(action: {
                         showEmergencyRecovery = true
@@ -207,9 +111,9 @@ public struct ChildDashboardView: View {
                         .padding(.top, 10)
                     }
                     
-                    Spacer()
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.top, 10)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
@@ -256,9 +160,31 @@ public struct ChildDashboardView: View {
         limits.filter { $0.isEnabled }
     }
     
-    private var enabledSchedules: [BlockSchedule] {
-        let now = Date()
-        return schedules.filter { $0.isEnabled && !$0.isExpiredOneTime(at: now) }
+    private var connectionText: String {
+        if family.blocked { return localizationManager.tr("Проверьте связь", "Check connection") }
+        guard let entry = family.archive.entries.first, entry.identity.role == .child else {
+            return localizationManager.tr("Подключить этот iPhone", "Link this iPhone")
+        }
+        return entry.connected
+            ? localizationManager.tr("iPhone привязан · Подробнее", "iPhone paired · View details")
+            : localizationManager.tr("Завершить подключение", "Finish pairing")
+    }
+
+    private func destinationRow(icon: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.title3.bold()).foregroundStyle(tint)
+                .frame(width: 46, height: 46)
+                .background(tint.opacity(0.13), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+        }
+        .familyCard()
     }
     
     @MainActor
@@ -293,57 +219,6 @@ public struct ChildDashboardView: View {
             return formatMinutes(primaryLimit.minutesPerDay)
         }
         return localizationManager.tr("Не задан", "Not Set")
-    }
-    
-    @MainActor
-    private var statusBadge: (status: BadgeStatus, label: String) {
-        if managedSettingsService.isBlockNowActive {
-            return (.blocked, localizationManager.tr("Заблокировано", "Blocked"))
-        }
-        if managedSettingsService.isDailyLimitSuspendedToday {
-            return (.secure, localizationManager.tr("Снят на сегодня", "Lifted Today"))
-        }
-        if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return (.active, localizationManager.tr("Бонус активен", "Bonus Active"))
-        }
-        if managedSettingsService.isDailyLimitReachedToday {
-            return (.blocked, localizationManager.tr("Лимит достигнут", "Limit Reached"))
-        }
-        if managedSettingsService.isStudyFocusActive {
-            return (.active, localizationManager.tr("Режим учёбы", "Study Focus"))
-        }
-        if enabledLimits.isEmpty {
-            return (.idle, localizationManager.tr("Без ограничений", "No Limits"))
-        }
-        return (.secure, localizationManager.tr("В норме", "Safe & Sound"))
-    }
-    
-    @MainActor
-    private var progressValue: Double {
-        if managedSettingsService.isBlockNowActive || managedSettingsService.isDailyLimitReachedToday {
-            return 0.0
-        }
-        if managedSettingsService.isDailyLimitSuspendedToday || enabledLimits.isEmpty {
-            return 1.0
-        }
-        if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return min(Double(managedSettingsService.bonusTimeRemainingMinutes) / 60.0, 1.0)
-        }
-        return 1.0
-    }
-    
-    @MainActor
-    private var progressColor: Color {
-        if managedSettingsService.isBlockNowActive || managedSettingsService.isDailyLimitReachedToday {
-            return .red
-        }
-        if managedSettingsService.isDailyLimitSuspendedToday {
-            return .green
-        }
-        if managedSettingsService.bonusTimeRemainingMinutes > 0 {
-            return .orange
-        }
-        return .blue
     }
     
     @MainActor

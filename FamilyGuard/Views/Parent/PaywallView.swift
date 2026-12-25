@@ -101,34 +101,15 @@ public struct PaywallView: View {
 
     @MainActor
     private var headerCard: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [.blue, .indigo],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 78, height: 78)
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 34))
-                    .foregroundColor(.yellow)
-            }
-
-            Text("FamilyGuard Pro")
-                .font(.title.bold())
-
+        FamilySummary(night: true) {
+            SummaryHeading(icon: "crown.fill", title: "FamilyGuard",
+                           value: localizationManager.tr("Семейный план Pro", "Pro family plan"))
             Text(localizationManager.tr(
                 "Защита всей семьи без ограничений и рекламы",
                 "Unlimited family protection without ads"
             ))
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            .font(.subheadline)
         }
-        .padding(.top, 8)
     }
 
     @MainActor

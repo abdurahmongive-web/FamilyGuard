@@ -17,13 +17,17 @@ public struct ParentRewardsDashboardView: View {
         ScrollView {
             VStack(spacing: 20) {
                 
-                Text(localizationManager.tr(
-                    "Только на этом iPhone. Для отправки задания откройте «iPhone ребёнка», выберите профиль и нажмите «Задания и награды».",
-                    "This iPhone only. To send a quest, open Child’s iPhone, select a profile and tap Quests and rewards."
-                ))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
+                FamilySummary {
+                    SummaryHeading(icon: "iphone", title: localizationManager.tr("Этот iPhone", "This iPhone"),
+                                   value: localizationManager.tr("Задания и награды", "Quests & rewards"))
+                    Text(localizationManager.tr(
+                        "Чтобы отправить задание на другой телефон, откройте «iPhone ребёнка» → профиль → «Задания и награды».",
+                        "To send a quest to another phone, open Child’s iPhone → profile → Quests and rewards."
+                    ))
+                    .font(.subheadline)
+                }
+                .padding(.horizontal, 16)
+
                 // Кнопка создания нового кастомного задания
                 Button(action: { showCreateSheet = true }) {
                     HStack {
@@ -40,7 +44,7 @@ public struct ParentRewardsDashboardView: View {
                 }
                 .buttonStyle(PlainButtonStyle())
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+
                 
                 // Список заданий
                 VStack(alignment: .leading, spacing: 14) {
@@ -48,6 +52,10 @@ public struct ParentRewardsDashboardView: View {
                         .font(.headline)
                         .padding(.horizontal, 16)
                     
+                    if rewardService.chores.isEmpty {
+                        Text(localizationManager.tr("Создайте первое задание для этого iPhone.", "Create your first quest for this iPhone."))
+                            .foregroundStyle(.secondary).padding(.horizontal, 16)
+                    }
                     ForEach(rewardService.chores) { chore in
                         ChoreRowView(chore: chore, localizationManager: localizationManager, onApprove: {
                             rewardService.approveChore(choreId: chore.id)
@@ -61,7 +69,8 @@ public struct ParentRewardsDashboardView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(localizationManager.tr("Задания и Награды", "Quests & Rewards"))
+        .navigationTitle(localizationManager.tr("Задания", "Quests"))
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showCreateSheet) {
             ParentChoreCreatorSheet()
         }
@@ -98,11 +107,11 @@ private struct ChoreRowView: View {
                 
                 Spacer()
                 
-                Button(action: onDelete) {
+                Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                        .frame(width: 44, height: 44)
                 }
+                .accessibilityLabel(localizationManager.tr("Удалить задание", "Delete quest"))
             }
             
             // Статус и кнопка одобрения
@@ -154,9 +163,7 @@ private struct ChoreRowView: View {
                 }
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
+        .familyCard()
         .padding(.horizontal, 16)
     }
 }

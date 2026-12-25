@@ -69,6 +69,7 @@ public struct ChildProfilesView: View {
             }
         }
         .navigationTitle(localizationManager.tr("Профили детей", "Child Profiles"))
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddSheet) {
             ChildProfileEditorSheet(profileToEdit: nil) { name, age, symbol, color in
                 await subscriptionService.updateCustomerProductStatus()
@@ -109,39 +110,16 @@ public struct ChildProfilesView: View {
 
     @MainActor
     private var planStatusCard: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill((subscriptionService.isPro ? Color.orange : Color.blue).opacity(0.14))
-                    .frame(width: 46, height: 46)
-                Image(systemName: subscriptionService.isPro ? "crown.fill" : "person.crop.circle.badge.checkmark")
-                    .foregroundColor(subscriptionService.isPro ? .orange : .blue)
-                    .font(.title3)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(subscriptionService.planLabel)
-                    .font(.subheadline)
-                    .fontWeight(.bold)
-
-                Text(subscriptionService.isPro
-                     ? localizationManager.tr(
-                        "Безлимитные профили детей и отсутствие рекламы",
-                        "Unlimited child profiles and ad-free guardian experience"
-                     )
-                     : localizationManager.tr(
-                        "Сохранено профилей — \(childProfileService.profiles.count). Для добавления второго и следующих нужен Pro.",
-                        "Saved profiles — \(childProfileService.profiles.count). Adding more than one requires Pro."
-                     ))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            Spacer()
+        FamilySummary {
+            SummaryHeading(icon: subscriptionService.isPro ? "crown.fill" : "person.2.fill",
+                           title: localizationManager.tr("Моя семья", "My family"),
+                           value: subscriptionService.planLabel)
+            Text(subscriptionService.isPro
+                 ? localizationManager.tr("Безлимитные профили детей и отсутствие рекламы", "Unlimited child profiles and ad-free guardian experience")
+                 : localizationManager.tr("Сохранено профилей — \(childProfileService.profiles.count). Для добавления второго и следующих нужен Pro.",
+                                          "Saved profiles — \(childProfileService.profiles.count). Adding more than one requires Pro."))
+                .font(.subheadline)
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
     }
 
     @MainActor

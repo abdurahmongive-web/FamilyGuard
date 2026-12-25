@@ -131,6 +131,20 @@ private struct ChildDevicesView: View {
 
     var body: some View {
         List {
+            if unassigned.isEmpty {
+                FamilySummary {
+                    SummaryHeading(icon: "link", title: tr("Семья", "Family"),
+                                   value: tr("iPhone ребёнка", "Child’s iPhone"))
+                    Text(family.archive.entries.isEmpty
+                         ? tr("Выберите профиль и создайте приглашение для детского iPhone.",
+                              "Choose a profile to invite a child’s iPhone.")
+                         : tr("Откройте профиль, чтобы проверить связь, правила и задания.",
+                              "Choose a profile to review its connection, rules and quests."))
+                        .font(.subheadline)
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
             ForEach(unassigned, id: \.identity.pair) { entry in
                 Section(tr("Связь без профиля", "Unassigned connection")) {
                     Text("ID · " + String(entry.identity.pair.uuidString.prefix(8)))
@@ -169,6 +183,7 @@ private struct ChildDevicesView: View {
             }
         }
         .navigationTitle(tr("Устройства детей", "Children’s devices"))
+        .navigationBarTitleDisplayMode(.inline)
         .task { _ = await family.refresh() }
         .refreshable { _ = await family.refresh() }
         .confirmationDialog(tr("Назначить связь выбранному профилю?", "Assign connection to this profile?"),
@@ -194,7 +209,13 @@ private struct DeviceRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(profile.name, systemImage: profile.avatarSymbol).font(.headline)
+            Label {
+                Text(profile.name).font(.headline)
+            } icon: {
+                Image(systemName: profile.avatarSymbol)
+                    .font(.title2)
+                    .foregroundStyle(profile.color.swiftUIColor)
+            }
             if let state = link.state {
                 Text("ID · " + String(state.identity.pair.uuidString.prefix(8)) + " · " + status(state))
                     .foregroundStyle(.secondary)
@@ -206,13 +227,14 @@ private struct DeviceRow: View {
                     Label(tr("Просит ещё 30 минут", "Requests 30 more minutes"), systemImage: "clock")
                 }
             } else {
-                Text(tr("Подключить iPhone", "Connect iPhone")).foregroundStyle(.secondary)
+                Text(tr("Подключить iPhone", "Connect iPhone")).foregroundStyle(Color.accentColor)
             }
             if link.failure != nil {
                 Text(tr("Проверьте связь", "Check connection")).foregroundStyle(.red)
             }
         }
         .font(.subheadline)
+        .padding(.vertical, 6)
     }
 
     private func status(_ state: LinkState) -> String {

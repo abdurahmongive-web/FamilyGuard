@@ -35,9 +35,9 @@ public struct OptionalFeaturesSettingsView: View {
     
     public var body: some View {
         Form {
-                    // Опция 1: Режим учёбы
+            // Опция 1: Режим учёбы
             Section(
-                header: Text(localizationManager.tr("Опция 1: Учёба и фокус", "Option 1: Study & Focus")),
+                header: Label(localizationManager.tr("Учёба и фокус", "Study & Focus"), systemImage: "book.fill"),
                 footer: Text(localizationManager.tr(
                     "Ограничивает выбранные развлекательные приложения и сайты на время учёбы.",
                     "Restricts selected entertainment apps and websites during study time."
@@ -57,7 +57,7 @@ public struct OptionalFeaturesSettingsView: View {
             
             // Опция 2: Быстрый 4-значный код на телефоне ребёнка
             Section(
-                header: Text(localizationManager.tr("Опция 2: Быстрый код на детском устройстве", "Option 2: Quick Passcode on Child Device")),
+                header: Label(localizationManager.tr("Быстрый код на детском iPhone", "Quick code on child’s iPhone"), systemImage: "number.square"),
                 footer: Text(localizationManager.tr(
                     "Позволяет опекуну ввести заданный 4-значный код прямо на телефоне ребёнка для быстрой выдачи времени.",
                     "Allows the guardian to enter a 4-digit passcode on the child's phone to quickly grant extra time."
@@ -79,7 +79,7 @@ public struct OptionalFeaturesSettingsView: View {
             
             // Опция 3: Серия привычек (Streak)
             Section(
-                header: Text(localizationManager.tr("Опция 3: Серия привычек (Streak)", "Option 3: Habit Streak")),
+                header: Label(localizationManager.tr("Привычки", "Habits"), systemImage: "flame.fill"),
                 footer: Text(localizationManager.tr(
                     "Считает дни без нарушений, мотивирует ребёнка и открывает бейджи за дисциплину.",
                     "Tracks clean days without rule violations and motivates the child with badges."

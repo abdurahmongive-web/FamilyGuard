@@ -41,8 +41,8 @@ struct FamilyGuardApp: App {
 
     @ViewBuilder private var screenshotContent: some View {
         switch screenshotScreen {
-        case "parent": NavigationStack { ParentDashboardView() }
-        case "child": NavigationStack { ChildDashboardView() }
+        case "parent": GuardianHome()
+        case "child": ChildDashboardView()
         case "profiles": NavigationStack { ChildProfilesView() }
         case "rewards": NavigationStack { ParentRewardsDashboardView() }
         case "devices": NavigationStack { FamilyLinkView(role: .parent) }

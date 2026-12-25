@@ -105,10 +105,12 @@ public final class ChoreRewardService: ObservableObject {
     }
     
     private func seedDefaultChores() {
+        let language = LocalizationManager.shared
+        let child = language.tr("Ребёнок", "Child")
         chores = [
-            ChoreTask(title: "Сделать домашнее задание", rewardMinutes: 45),
-            ChoreTask(title: "Убрать в своей комнате", rewardMinutes: 30),
-            ChoreTask(title: "Почитать книгу 30 минут", rewardMinutes: 30)
+            ChoreTask(title: language.tr("Сделать домашнее задание", "Finish homework"), rewardMinutes: 45, assignedChildName: child),
+            ChoreTask(title: language.tr("Убрать в своей комнате", "Tidy my room"), rewardMinutes: 30, assignedChildName: child),
+            ChoreTask(title: language.tr("Почитать книгу 30 минут", "Read for 30 minutes"), rewardMinutes: 30, assignedChildName: child)
         ]
         AppGroupStorage.shared.setChoresSeeded(true)
         saveChores()

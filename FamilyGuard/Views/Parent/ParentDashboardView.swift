@@ -30,28 +30,12 @@ public struct ParentDashboardView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    
-                    Label(localizationManager.tr("Действия ниже управляют только этим iPhone.",
-                                                 "The controls below affect this iPhone only."),
-                          systemImage: "iphone")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    // 0. Карточка активного профиля ребёнка
-                    NavigationLink(destination: ChildProfilesView()) {
-                        ActiveChildProfileCard(
-                            profile: childProfileService.activeProfile,
-                            profileCount: childProfileService.profiles.count,
-                            access: subscriptionService.access,
-                            localizationManager: localizationManager
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    
+                VStack(alignment: .leading, spacing: 14) {
                     // 1. Верхний интерактивный баннер блокировки
                     BlockControlCard(
                         isBlocked: managedSettingsService.isBlockNowActive,
+                        hasSelection: familyControlsService.hasSelection,
+                        authorized: familyControlsService.isAuthorized,
                         isLimitSuspended: managedSettingsService.isDailyLimitSuspendedToday,
                         bonusMinutes: managedSettingsService.bonusTimeRemainingMinutes,
                         localizationManager: localizationManager,
@@ -71,7 +55,19 @@ public struct ParentDashboardView: View {
                         }
                     )
                     
-                    // 2. Блок разрешения играть ночью на сегодня
+                    NavigationLink(destination: ChildProfilesView()) {
+                        ActiveChildProfileCard(
+                            profile: childProfileService.activeProfile,
+                            profileCount: childProfileService.profiles.count,
+                            access: subscriptionService.access,
+                            localizationManager: localizationManager
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Text(localizationManager.tr("Правила на этом iPhone", "Rules on this iPhone"))
+                        .font(.title3.bold())
+                        .padding(.top, 6)
                     NightModeOverrideCard(
                         isSuspended: managedSettingsService.isBedtimeSuspendedTonight,
                         localizationManager: localizationManager,
@@ -97,12 +93,10 @@ public struct ParentDashboardView: View {
                         .fontWeight(.semibold)
                         .foregroundColor(.blue)
                     }
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground))
-                    .cornerRadius(16)
+                    .familyCard()
                     
                     // 4. Меню настроек
-                    VStack(spacing: 12) {
+                    VStack(spacing: 2) {
                         NavigationLink(destination: LimitListView()) {
                             ActionRow(
                                 icon: "clock.badge.exclamationmark.fill",
@@ -186,12 +180,16 @@ public struct ParentDashboardView: View {
                                 }
                             ))
                             .labelsHidden()
+                            .accessibilityLabel(localizationManager.tr("Защита от удаления", "Anti-Removal Protection"))
                         }
                         .padding(14)
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                         .cornerRadius(14)
                     }
                     
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 19))
+
                     if subscriptionService.access == .free {
                         BannerView {
                             showPaywall = true
@@ -200,10 +198,11 @@ public struct ParentDashboardView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.vertical, 12)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle(localizationManager.tr("Панель Опекуна", "Guardian Dashboard"))
+            .navigationTitle(localizationManager.tr("Этот iPhone", "This iPhone"))
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showAppPicker, onDismiss: {
                 familyControlsService.updateSelection(familyControlsService.activitySelection)
             }) {
@@ -263,6 +262,9 @@ public struct ParentDashboardView: View {
 
 private struct BlockControlCard: View {
     let isBlocked: Bool
+    let hasSelection: Bool
+    let authorized: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
     let isLimitSuspended: Bool
     let bonusMinutes: Int
     @ObservedObject var localizationManager: LocalizationManager
@@ -271,73 +273,54 @@ private struct BlockControlCard: View {
     
     @MainActor
     private var statusTitle: String {
-        if isBlocked { return localizationManager.tr("ДОСТУП ЗАБЛОКИРОВАН", "ALL ACCESS BLOCKED") }
-        if isLimitSuspended { return localizationManager.tr("ЛИМИТ СНЯТ НА СЕГОДНЯ", "LIMIT LIFTED TODAY") }
-        if bonusMinutes > 0 { return localizationManager.tr("БОНУСНОЕ ВРЕМЯ: +\(bonusMinutes) МИН", "BONUS TIME: +\(bonusMinutes) MIN") }
-        return localizationManager.tr("ДОСТУП РАЗРЕШЁН", "ACCESS GRANTED")
+        if !authorized { return localizationManager.tr("Нет разрешения", "Permission needed") }
+        if isBlocked { return localizationManager.tr("Блокировка включена", "Instant block on") }
+        if !hasSelection { return localizationManager.tr("Выберите приложения", "Choose apps") }
+        if isLimitSuspended { return localizationManager.tr("Сегодня без лимита", "Limit lifted today") }
+        if bonusMinutes > 0 { return localizationManager.tr("+\(bonusMinutes) мин", "+\(bonusMinutes) min") }
+        return localizationManager.tr("Блокировка выключена", "Instant block off")
     }
-    
-    private var statusColor: Color {
-        if isBlocked { return .red }
-        if isLimitSuspended || bonusMinutes > 0 { return .green }
-        return .blue
-    }
-    
-    var body: some View {
-        VStack(spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(statusTitle)
-                        .font(.caption)
-                        .fontWeight(.bold)
-                        .foregroundColor(statusColor)
-                    
-                    Text(isBlocked
-                         ? localizationManager.tr("Устройство заблокировано", "Device is blocked")
-                         : localizationManager.tr("Приложения активны", "Apps are active"))
-                        .font(.title3)
-                        .fontWeight(.bold)
-                }
-                
-                Spacer()
-                
-                Image(systemName: isBlocked ? "lock.fill" : "lock.open.fill")
-                    .font(.title)
-                    .foregroundColor(isBlocked ? .red : .blue)
-            }
-            
-            HStack(spacing: 12) {
-                Button(action: onToggleBlock) {
-                    Text(isBlocked
-                         ? localizationManager.tr("Разблокировать", "Unblock")
-                         : localizationManager.tr("Заблокировать сейчас", "Block Now"))
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(isBlocked ? Color.red : Color.blue)
-                        .cornerRadius(12)
-                }
-                
-                Button(action: onGrantExtraTime) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus.circle.fill")
-                        Text(localizationManager.tr("Продлить", "Grant Time"))
-                    }
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.orange)
-                    .frame(width: 120, height: 44)
-                    .background(Color.orange.opacity(0.12))
-                    .cornerRadius(12)
-                }
-            }
+
+    @MainActor
+    private var detail: String {
+        if !authorized {
+            return localizationManager.tr("Для ограничений разрешите доступ к «Экранному времени» в настройках iOS.",
+                                          "Allow Screen Time access in iOS Settings to apply restrictions.")
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(18)
-        .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 4)
+        if !hasSelection && !isBlocked {
+            return localizationManager.tr("Нажмите «Настроить» ниже, чтобы выбрать приложения и сайты.",
+                                          "Tap Configure below to select apps and websites.")
+        }
+        return localizationManager.tr("Эти действия относятся только к этому iPhone.",
+                                      "These controls affect only this iPhone.")
+    }
+
+    var body: some View {
+        FamilySummary(night: isBlocked) {
+            SummaryHeading(icon: "iphone", title: localizationManager.tr("Быстрые действия", "Quick controls"),
+                           value: statusTitle)
+            Text(detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                Button(action: onToggleBlock) {
+                    Label(isBlocked ? localizationManager.tr("Разблокировать", "Unblock")
+                                    : localizationManager.tr("Блокировать", "Block now"),
+                          systemImage: isBlocked ? "lock.open.fill" : "lock.fill")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(Color(red: 0.06, green: 0.19, blue: 0.42))
+                        .background(.white, in: RoundedRectangle(cornerRadius: 13))
+                }
+                Button(action: onGrantExtraTime) {
+                    Label(localizationManager.tr("Продлить", "Grant time"), systemImage: "plus.circle.fill")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 13))
+                }
+            }
+            .font(.subheadline.bold())
+            .buttonStyle(.plain)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -366,7 +349,7 @@ private struct NightModeOverrideCard: View {
                 
                 Text(isSuspended
                      ? localizationManager.tr("Сон отключён только на эту ночь", "Bedtime disabled for tonight only")
-                     : localizationManager.tr("Блокировка включится по расписанию", "Schedule will block on time"))
+                     : localizationManager.tr("По расписанию, если оно задано", "Follows your bedtime schedule, if set"))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -381,7 +364,7 @@ private struct NightModeOverrideCard: View {
                     .fontWeight(.bold)
                     .foregroundColor(isSuspended ? .red : .indigo)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .background((isSuspended ? Color.red : Color.indigo).opacity(0.12))
                     .cornerRadius(10)
             }
@@ -410,8 +393,7 @@ private struct ActionRow: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
+                    .font(.headline)
                     .foregroundColor(.primary)
                 Text(subtitle)
                     .font(.caption)
