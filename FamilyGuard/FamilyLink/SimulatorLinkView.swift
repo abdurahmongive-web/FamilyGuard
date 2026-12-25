@@ -5,10 +5,7 @@ import FamilyControls
 struct SimulatorLinkView: View {
     let role: String
     @State private var status = "Waiting"
-    @State private var installed: LinkStamp?
-    @State private var receiptState: LinkReceipt?
     @State private var sent: LinkEnvelope?
-    @State private var previous: LinkEnvelope?
     @State private var confirmed: LinkReceipt?
     private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer"]
     private let pair = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
@@ -83,11 +80,34 @@ struct SimulatorLinkView: View {
     }
 
     private func receive(_ message: LinkEnvelope) throws {
-        var reply = receiptState ?? LinkReceipt(pair: pair)
-        var applied = installed
+        let file = directory.appendingPathComponent("child-state.json")
+        let hold = directory.appendingPathComponent("hold-install")
+        if FileManager.default.fileExists(atPath: hold.path) { return }
+        let state: LinkState
+        if FileManager.default.fileExists(atPath: file.path) {
+            state = try JSONDecoder().decode(LinkState.self, from: Data(contentsOf: file))
+        } else {
+            state = LinkState(LinkIdentity(pair: pair, role: .child, account: "child", peer: "parent"))
+        }
         let step = message.stamp.revision
         guard (1...names.count).contains(step) else { throw LinkFailure.invalidRules }
-        try reply.receive(message, installed: &applied, authorized: true, previous: previous) {
+        if step == 3 && state.installed?.revision == 4 {
+            do {
+                _ = try state.receiving(message, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+                fatalError("Accepted a stale block")
+            } catch LinkFailure.conflict {
+                try Data().write(to: directory.appendingPathComponent("replay-rejected"), options: .atomic)
+                return
+            }
+        }
+        var next = try state.receiving(message, authorized: true, checkpoint: { staged in
+            try JSONEncoder().encode(staged).write(to: file, options: .atomic)
+            if step == 3 {
+                try Data().write(to: hold, options: .atomic)
+                throw LinkFailure.unavailable
+            }
+        }) { interrupted in
+            guard interrupted == (step == 3) else { throw LinkFailure.conflict }
             let policy = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
             guard policy.limits.first?.minutesPerDay == 90,
                   (step < 2 || policy.schedules.first?.durationMinutes == 540),
@@ -95,11 +115,9 @@ struct SimulatorLinkView: View {
                   (policy.bonusUntil != nil) == (step >= 5) else { throw LinkFailure.invalidRules }
             status = "Simulated " + names[step - 1]
         }
-        if step == 6 && reply.request == nil { try reply.askForTime() }
-        try JSONEncoder().encode(reply).write(to: receipt, options: .atomic)
-        previous = message
-        installed = applied
-        receiptState = reply
+        if step == 6 && next.receipt.request == nil { try next.receipt.askForTime() }
+        if state != next { try JSONEncoder().encode(next).write(to: file, options: .atomic) }
+        try JSONEncoder().encode(next.receipt).write(to: receipt, options: .atomic)
     }
 }
 #endif

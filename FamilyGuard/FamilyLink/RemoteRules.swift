@@ -26,7 +26,7 @@ struct RemoteRules: Codable {
     // The child owns all Screen Time writes. Keep existing, unchanged monitors
     // running across updates so an unrelated edit doesn't restart a daily limit.
     @MainActor
-    func install() throws {
+    func install(interrupted: Bool = false) throws {
         try validate()
         let storage = AppGroupStorage.shared
         guard storage.loadUserRole() == UserRole.child.rawValue, storage.isAppGroupAvailable,
@@ -42,11 +42,13 @@ struct RemoteRules: Codable {
         monitor.refreshActiveMonitorings()
         let active = Set(monitor.activeMonitorings)
         let changedLimits = limits.filter { rule in
+            if interrupted { return true }
             if rule.isEnabled && !active.contains("com.familyguard.limit.\(rule.id.uuidString)") { return true }
             return !oldLimits.contains { $0.id == rule.id && $0.minutesPerDay == rule.minutesPerDay &&
                 $0.selection == rule.selection && $0.isEnabled == rule.isEnabled }
         }
         let changedSchedules = activeSchedules.filter { rule in
+            if interrupted { return true }
             if rule.isEnabled && !active.contains(rule.activityName.rawValue) { return true }
             return !oldSchedules.contains { $0.id == rule.id && $0.startHour == rule.startHour &&
                 $0.startMinute == rule.startMinute && $0.endHour == rule.endHour &&
@@ -57,15 +59,16 @@ struct RemoteRules: Codable {
         storage.saveLimits(limits)
         storage.saveSchedules(activeSchedules)
         do {
-            guard storage.loadLimits().map(\.id) == limits.map(\.id),
-                  storage.loadSchedules().map(\.id) == activeSchedules.map(\.id) else { throw LinkFailure.storage }
+            guard storage.loadLimits() == limits, storage.loadSchedules() == activeSchedules else {
+                throw LinkFailure.storage
+            }
             for rule in changedLimits where rule.isEnabled {
                 guard monitor.startDailyLimitMonitoring(for: rule) else { throw LinkFailure.monitoring }
             }
             for rule in changedSchedules where rule.isEnabled {
                 guard monitor.startScheduleMonitoring(for: rule) else { throw LinkFailure.monitoring }
             }
-            if let expiration = activeBonus, oldBonus != expiration || !active.contains(DeviceActivityName.bonusExpiration.rawValue) {
+            if let expiration = activeBonus, interrupted || oldBonus != expiration || !active.contains(DeviceActivityName.bonusExpiration.rawValue) {
                 try settings.scheduleBonusExpiration(until: expiration)
             }
         } catch {
@@ -90,6 +93,18 @@ struct RemoteRules: Codable {
         for old in oldSchedules where !activeSchedules.contains(where: { $0.id == old.id && $0.isEnabled }) {
             monitor.stopScheduleMonitoring(for: old)
         }
+        if interrupted {
+            // Storage may already contain the new list while removed timers
+            // still exist in iOS. Only remove obsolete FamilyGuard rule timers.
+            let expected = Set(limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" }
+                               + activeSchedules.filter(\.isEnabled).map { $0.activityName.rawValue })
+            let center = DeviceActivityCenter()
+            let obsolete = center.activities.filter {
+                ($0.rawValue.hasPrefix("com.familyguard.limit.") || $0.rawValue.hasPrefix("com.familyguard.custom.")) &&
+                !expected.contains($0.rawValue)
+            }
+            if !obsolete.isEmpty { center.stopMonitoring(obsolete) }
+        }
         for rule in changedLimits where oldLimits.contains(where: { $0.id == rule.id && $0.minutesPerDay < rule.minutesPerDay }) {
             settings.clearReachedStatus(for: rule.id)
         }
@@ -97,6 +112,8 @@ struct RemoteRules: Codable {
         if let block {
             guard settings.blockNow(selection: block) else { throw LinkFailure.authorization }
         } else { settings.unblock() }
+        guard storage.isBlockNowActive() == (block != nil),
+              storage.getBonusTimeExpiration() == activeBonus else { throw LinkFailure.storage }
         settings.refreshFromStorage()
     }
 }

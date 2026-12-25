@@ -114,6 +114,7 @@ struct LinkEnvelope: Codable, Equatable {
 extension LinkReceipt {
     mutating func receive(_ message: LinkEnvelope, installed: inout LinkStamp?,
                           authorized: Bool, previous: LinkEnvelope? = nil,
+                          beforeApply: () throws -> Void = {},
                           apply: () throws -> Void) throws {
         if let previous, previous.stamp == message.stamp && previous != message {
             throw LinkFailure.conflict
@@ -136,6 +137,8 @@ extension LinkReceipt {
             // Require a new policy instead of certifying the old one again.
             return
         } else if fresh || result == .permissionRequired || result == .failed {
+            // A failed checkpoint must abort the operation, not generate a receipt.
+            try beforeApply()
             do {
                 try apply()
                 installed = message.stamp
@@ -151,6 +154,17 @@ extension LinkReceipt {
             submittedQuests = nil
         }
         if self != before { try advance() }
+    }
+}
+
+// The initial path is a baseline, not a reconnect. A new path after an
+// outage also wakes links that exhausted their timed retry budget.
+struct LinkConnectivity {
+    private var available: Bool?
+
+    mutating func reconnected(available now: Bool) -> Bool {
+        defer { available = now }
+        return now && available == false
     }
 }
 

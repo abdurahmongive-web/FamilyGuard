@@ -28,7 +28,7 @@ import DeviceActivity
 ///     isEnabled: true
 /// )
 /// ```
-struct BlockSchedule: Codable, Identifiable {
+struct BlockSchedule: Codable, Identifiable, Equatable {
     
     /// Уникальный идентификатор расписания.
     let id: UUID

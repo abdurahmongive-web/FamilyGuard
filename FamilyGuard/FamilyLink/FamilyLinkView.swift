@@ -240,10 +240,10 @@ private struct DeviceRow: View {
     private func status(_ state: LinkState) -> String {
         if !state.connected { return tr("Приглашение", "Invited") }
         if state.outbox.pending != nil { return tr("В очереди", "Queued") }
+        if state.lastSent?.stamp != state.receipt.stamp { return tr("Ожидаем ответа", "Awaiting reply") }
         if state.receipt.result == .released { return tr("Правила сняты", "Rules removed") }
         if state.receipt.result == .permissionRequired { return tr("Нужно разрешение", "Permission required") }
         if state.receipt.result == .failed { return tr("Ошибка правил", "Rules failed") }
-        if state.lastSent?.stamp != state.receipt.stamp { return tr("Ожидаем ответа", "Awaiting reply") }
         return tr("Связь установлена", "Paired")
     }
 }
@@ -295,7 +295,7 @@ private struct DeviceForm: View {
                     Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish(pair: state.identity.pair) } }
                 } else {
                     Button(tr("Попросить ещё 30 минут", "Ask for 30 more minutes")) { Task { await link.ask(pair: state.identity.pair) } }
-                        .disabled(state.receipt.request != nil)
+                        .disabled(state.receipt.request != nil || state.installing != nil)
                     if state.receipt.request != nil {
                         Text(state.dirty ? tr("В очереди", "Queued") : tr("Ожидаем ответа", "Waiting for a reply"))
                     }
@@ -394,6 +394,9 @@ private struct DeviceForm: View {
     }
 
     private func summary(_ state: LinkState) -> String {
+        if let applying = state.installing, applying.stamp != state.receipt.stamp {
+            return tr("Применение правил прервано. Обновите связь.", "Rule installation was interrupted. Refresh the connection.")
+        }
         if state.outbox.pending != nil || state.dirty { return tr("В очереди. Повтор при обновлении.", "Queued. Will retry on refresh.") }
         if !state.connected { return tr("Привязка не завершена", "Pairing in progress") }
         if role == .parent {

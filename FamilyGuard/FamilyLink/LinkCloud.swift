@@ -30,7 +30,11 @@ struct LinkCloud {
     }
 
     func account() async throws -> String {
-        guard try await container.accountStatus() == .available else { throw LinkFailure.account }
+        switch try await container.accountStatus() {
+        case .available: break
+        case .noAccount, .restricted: throw LinkFailure.account
+        default: throw LinkFailure.unavailable
+        }
         return try await container.userRecordID().recordName
     }
 

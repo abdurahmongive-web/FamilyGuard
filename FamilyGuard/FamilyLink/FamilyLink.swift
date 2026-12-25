@@ -1,6 +1,7 @@
 import SwiftUI
 import CloudKit
 import FamilyControls
+import Network
 
 @MainActor
 final class FamilyLink: ObservableObject {
@@ -10,8 +11,19 @@ final class FamilyLink: ObservableObject {
     private var devices: [UUID?: DeviceLink] = [:]
     fileprivate var inviting = false
     private let file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
+    private let pathMonitor = NWPathMonitor()
+    private var connectivity = LinkConnectivity()
 
     private init() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self, self.connectivity.reconnected(available: available),
+                      !self.archive.entries.isEmpty else { return }
+                _ = await self.refresh()
+            }
+        }
+        pathMonitor.start(queue: .main)
         do { archive = try JSONDecoder().decode(LinkArchive.self, from: Data(contentsOf: file)) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
         catch { blocked = true }
@@ -119,7 +131,7 @@ final class DeviceLink: ObservableObject, Identifiable {
     @Published private(set) var failure: LinkFailure?
     @Published private(set) var lastCheck: Date?
     @Published private(set) var backgroundUnavailable = false
-    private var busyAgain = false
+    private var waitingForRefresh: [CheckedContinuation<Void, Never>] = []
     private var permissionLossPending = false
     private var retryTask: Task<Void, Never>?
     private var retryCount = 0
@@ -147,10 +159,17 @@ final class DeviceLink: ObservableObject, Identifiable {
         failure = nil
         defer {
             working = false
-            if busyAgain {
-                busyAgain = false
-                Task { await refresh() }
-            } else if failure == .unavailable {
+            if !waitingForRefresh.isEmpty {
+                // Push completion must wait for a read started after the push.
+                let waiting = waitingForRefresh
+                waitingForRefresh.removeAll()
+                Task {
+                    await refresh()
+                    for waiter in waiting { waiter.resume() }
+                }
+            } else if failure == .unavailable ||
+                        (failure == nil && state?.identity.role == .child &&
+                         state?.installing != nil && state?.receipt.result == .failed) {
                 scheduleRetry()
             } else {
                 cancelRetry()
@@ -270,6 +289,7 @@ final class DeviceLink: ObservableObject, Identifiable {
 
     func ask(pair: UUID) async {
         guard !working, family.current(self), var value = state, value.identity.pair == pair, value.connected, value.identity.role == .child,
+              value.installing == nil,
               value.receipt.request == nil, value.receipt.result != .released else { return }
         do {
             try value.receipt.askForTime()
@@ -305,7 +325,10 @@ final class DeviceLink: ObservableObject, Identifiable {
 
     func refresh(automaticRetry: Bool = false) async {
         guard family.current(self), let link = state?.identity else { return }
-        if working { busyAgain = true; return }
+        if working {
+            await withCheckedContinuation { waitingForRefresh.append($0) }
+            return
+        }
         guard link.role == .child || state?.connected == true else { return }
         if !automaticRetry {
             cancelRetry()
@@ -352,8 +375,14 @@ final class DeviceLink: ObservableObject, Identifiable {
         } else {
             if let data {
                 let message = try JSONDecoder().decode(LinkEnvelope.self, from: data)
-                try receive(message, into: &value)
-                try save(value)
+                let authorized = !permissionLossPending && AuthorizationCenter.shared.authorizationStatus == .approved
+                value = try value.receiving(message, authorized: authorized, checkpoint: { try save($0) }) { interrupted in
+                    let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
+                    try (message.disconnect ? RemoteRules() : rules).install(interrupted: interrupted)
+                }
+                if state != value { try save(value) }
+            } else if value.installing != nil || value.lastReceived != nil {
+                throw LinkFailure.conflict
             }
             if value.dirty {
                 let reply = value.receipt
@@ -368,21 +397,6 @@ final class DeviceLink: ObservableObject, Identifiable {
         lastCheck = Date()
     }
 
-    private func receive(_ message: LinkEnvelope, into value: inout LinkState) throws {
-        let previous = value.receipt
-        guard previous.pair == value.identity.pair else { throw LinkFailure.conflict }
-        try value.receipt.receive(message, installed: &value.installed,
-                                  authorized: AuthorizationCenter.shared.authorizationStatus == .approved,
-                                  previous: value.lastReceived) {
-            let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
-            try (message.disconnect ? RemoteRules() : rules).install()
-        }
-        value.lastReceived = message
-        value.connected = true
-        value.invitation = nil
-        value.dirty = value.dirty || previous != value.receipt
-    }
-
     // A connected guardian first sends a release snapshot and waits for the
     // child's exact receipt. Loss of connectivity never removes restrictions.
     func finish(pair: UUID) async {
@@ -394,7 +408,7 @@ final class DeviceLink: ObservableObject, Identifiable {
                       value.receipt.stamp == value.lastSent?.stamp && value.receipt.result == .released)
                 else { throw LinkFailure.conflict }
             } else {
-                guard (!value.connected && value.installed == nil) ||
+                guard (!value.connected && value.installed == nil && value.installing == nil) ||
                       (value.receipt.result == .released && !value.dirty) else { throw LinkFailure.conflict }
                 // Keep the release receipt available until the guardian has read it.
                 do {

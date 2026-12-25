@@ -81,6 +81,19 @@ try:
             time.sleep(3)
             old = json.loads((child / "link-receipt.json").read_bytes())
             assert old["stamp"] != sent["stamp"]
+            block_command = command
+            atomic(child / "link-command.json", command)
+            hold = child / "hold-install"
+            while not hold.exists() and time.time() < deadline:
+                time.sleep(0.5)
+            assert hold.exists(), "Missing durable install checkpoint"
+            sim("terminate", ids[1], "com.familyguard.FamilyGuard")
+            saved = json.loads((child / "child-state.json").read_bytes())
+            assert saved["installing"] == sent and saved["receipt"] == old
+            assert json.loads((child / "link-receipt.json").read_bytes()) == old
+            hold.unlink()
+            sim("launch", ids[1], "com.familyguard.FamilyGuard", "--simulate-child")
+            deadline = time.time() + 180
         while time.time() < deadline:
             atomic(child / "link-command.json", command)
             try:
@@ -107,7 +120,16 @@ try:
             time.sleep(0.5)
         else:
             raise RuntimeError("Parent did not accept receipt for " + action)
-        results.append({"action": action, "stamp": sent["stamp"], "receipt": response})
+        if action == "unblock":
+            atomic(child / "link-command.json", block_command)
+            while not (child / "replay-rejected").exists() and time.time() < deadline:
+                time.sleep(0.5)
+            assert (child / "replay-rejected").exists(), "Delayed block was not rejected"
+            saved = json.loads((child / "child-state.json").read_bytes())
+            assert saved["installed"] == sent["stamp"] and saved["receipt"] == response
+            atomic(child / "link-command.json", command)
+        results.append({"action": action, "stamp": sent["stamp"], "receipt": response,
+                        "restartBeforeApply": action == "block", "rejectedStaleBlock": action == "unblock"})
         print("PASS", action, flush=True)
     time.sleep(3)
     for udid, role in zip(ids, ("parent", "child")):

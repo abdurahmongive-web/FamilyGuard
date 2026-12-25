@@ -98,3 +98,58 @@ let corrupt = try encoder.encode(["version": 3])
 do { _ = try decoder.decode(LinkArchive.self, from: corrupt); fatalError("Accepted future archive") }
 catch LinkFailure.storage {}
 print("Passed: legacy migration, profile isolation, delayed requests, independent delivery and removal")
+
+// Persist a child checkpoint, discard all in-memory work, then replay from disk.
+func checkInterruptedDelivery() throws {
+    let pair = child.identity.pair
+    func command(_ revision: Int) -> LinkEnvelope {
+        LinkEnvelope(stamp: LinkStamp(pair: pair, revision: revision, change: UUID()),
+                     rules: Data([UInt8(revision)]), disconnect: false, handledRequest: nil)
+    }
+    let block = command(2), unblock = command(3)
+    let initial = try child.receiving(command(1), authorized: true, checkpoint: { _ in }) {
+        precondition(!$0)
+    }
+    var disk = try childArchive.replacing(child, with: initial)
+    do {
+        _ = try initial.receiving(block, authorized: true, checkpoint: { _ in throw LinkFailure.storage }) { _ in
+            fatalError("Applied without a durable checkpoint")
+        }
+        fatalError("Ignored disk failure")
+    } catch LinkFailure.storage {}
+    do {
+        _ = try initial.receiving(block, authorized: true, checkpoint: { staged in
+            disk = try roundTrip(disk.replacing(initial, with: staged))
+            throw LinkFailure.unavailable
+        }) { _ in fatalError() }
+        fatalError("Ignored interruption")
+    } catch LinkFailure.unavailable {}
+    let restarted = disk.entries[0]
+    precondition(restarted.installing == block && restarted.receipt == initial.receipt)
+    let tampered = LinkEnvelope(stamp: block.stamp, rules: Data(), disconnect: false, handledRequest: nil)
+    for invalid in [initial.lastReceived!, tampered, command(2)] {
+        reject { _ = try restarted.receiving(invalid, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() } }
+    }
+    let failed = try restarted.receiving(block, authorized: true, checkpoint: { _ in fatalError() }) { retry in
+        precondition(retry)
+        throw LinkFailure.monitoring
+    }
+    precondition(failed.receipt.result == .failed && !failed.receipt.confirms(block.stamp))
+    let retry = try roundTrip(disk.replacing(restarted, with: failed)).entries[0]
+    let success = try retry.receiving(block, authorized: true, checkpoint: { _ in fatalError() }) { precondition($0) }
+    precondition(success.installing == nil && success.receipt.confirms(block.stamp) && success.dirty)
+    let duplicate = try success.receiving(block, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+    precondition(success == duplicate)
+    let newest = try restarted.receiving(unblock, authorized: true, checkpoint: {
+        precondition($0.installing == unblock)
+    }) { precondition($0) }
+    precondition(newest.receipt.confirms(unblock.stamp) && newest.installing == nil)
+    reject { _ = try newest.receiving(block, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() } }
+    let denied = try restarted.receiving(block, authorized: false, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+    precondition(denied.receipt.result == .permissionRequired && denied.installed == initial.installed)
+}
+try checkInterruptedDelivery()
+var path = LinkConnectivity()
+let wakeups = [true, true, false, false, true, true, false, true].map { path.reconnected(available: $0) }
+precondition(wakeups == [false, false, false, false, true, false, false, true])
+print("Passed: reconnect, interrupted installs, failed persistence, supersession, duplicate and stale commands")

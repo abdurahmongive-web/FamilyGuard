@@ -19,6 +19,9 @@ struct LinkState: Codable, Equatable {
     var dirty = false
     var installed: LinkStamp?
     var lastReceived: LinkEnvelope?
+    // Present only between the durable pre-install write and a completed install.
+    // Optional so archives saved before this field existed remain readable.
+    var installing: LinkEnvelope?
 
     init(_ link: LinkIdentity, profileID: UUID? = nil) {
         self.profileID = profileID
@@ -32,10 +35,37 @@ struct LinkState: Codable, Equatable {
     var questMessage: LinkEnvelope? { identity.role == .parent ? latest : lastReceived }
 
     var canChangeQuests: Bool {
-        guard connected, let message = questMessage, !message.disconnect,
+        guard connected, installing == nil, let message = questMessage, !message.disconnect,
               receipt.confirms(message.stamp), receipt.submittedQuests != nil,
               message.stamp.pair == identity.pair else { return false }
         return identity.role == .parent ? (profileID != nil && outbox.pending == nil) : installed == message.stamp
+    }
+
+    func receiving(_ message: LinkEnvelope, authorized: Bool,
+                   checkpoint: (LinkState) throws -> Void,
+                   apply: (Bool) throws -> Void) throws -> LinkState {
+        guard identity.role == .child, identity.pair == receipt.pair else { throw LinkFailure.conflict }
+        if let installing {
+            // Never replay an older snapshot or substitute bytes after a crash.
+            if try !message.stamp.delivery(for: identity.pair, after: installing.stamp),
+               message != installing { throw LinkFailure.conflict }
+        }
+        var next = self
+        var staged = self
+        try next.receipt.receive(message, installed: &next.installed, authorized: authorized,
+                                 previous: lastReceived, beforeApply: {
+            staged.installing = message
+            if staged != self { try checkpoint(staged) }
+        }) {
+            try apply(installing != nil)
+            staged.installing = nil
+        }
+        next.installing = staged.installing
+        next.lastReceived = message
+        next.connected = true
+        next.invitation = nil
+        next.dirty = dirty || receipt != next.receipt
+        return next
     }
 
     var submitted: Set<UUID> {
@@ -121,6 +151,12 @@ struct LinkArchive: Codable {
         for value in entries {
             let id = value.identity
             try value.lastReceived?.quests?.validate(for: id.pair)
+            if let pending = value.installing {
+                guard id.role == .child, pending.stamp.pair == id.pair,
+                      try pending.stamp.delivery(for: id.pair, after: value.installed)
+                else { throw LinkFailure.conflict }
+                try pending.quests?.validate(for: id.pair)
+            }
             try value.lastSent?.quests?.validate(for: id.pair)
             try value.outbox.pending?.quests?.validate(for: id.pair)
             let stamps = [value.installed, value.receipt.stamp, value.lastReceived?.stamp,

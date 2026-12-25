@@ -24,7 +24,7 @@ import FamilyControls
 ///     isEnabled: true
 /// )
 /// ```
-struct AppLimit: Codable, Identifiable {
+struct AppLimit: Codable, Identifiable, Equatable {
     
     /// Уникальный идентификатор лимита.
     /// UUID генерируется автоматически при создании.
