@@ -11,7 +11,7 @@ on:
       - FamilyGuard/FamilyLink/FamilyLinkView.swift
 jobs:
   screenshots:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
