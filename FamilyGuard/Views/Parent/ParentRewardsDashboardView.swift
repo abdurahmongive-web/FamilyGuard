@@ -11,6 +11,8 @@ public struct ParentRewardsDashboardView: View {
     @ObservedObject private var localizationManager = LocalizationManager.shared
     @State private var showCreateSheet = false
     
+    @State private var bonusFailed = false
+
     public init() {}
     
     public var body: some View {
@@ -58,7 +60,7 @@ public struct ParentRewardsDashboardView: View {
                     }
                     ForEach(rewardService.chores) { chore in
                         ChoreRowView(chore: chore, localizationManager: localizationManager, onApprove: {
-                            rewardService.approveChore(choreId: chore.id)
+                            bonusFailed = !rewardService.approveChore(choreId: chore.id)
                         }, onReject: {
                             rewardService.rejectChore(choreId: chore.id)
                         }, onDelete: {
@@ -71,6 +73,9 @@ public struct ParentRewardsDashboardView: View {
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(localizationManager.tr("Задания", "Quests"))
         .navigationBarTitleDisplayMode(.inline)
+        .alert(localizationManager.bonusFailureMessage, isPresented: $bonusFailed) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(isPresented: $showCreateSheet) {
             ParentChoreCreatorSheet()
         }

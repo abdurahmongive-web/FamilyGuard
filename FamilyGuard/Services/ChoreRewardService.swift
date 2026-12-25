@@ -55,19 +55,16 @@ public final class ChoreRewardService: ObservableObject {
     }
     
     /// Опекун одобряет задание (однократно): время автоматически начисляется ребёнку!
-    public func approveChore(choreId: UUID) {
+    public func approveChore(choreId: UUID) -> Bool {
         guard let index = chores.firstIndex(where: { $0.id == choreId }),
-              chores[index].status == .waitingApproval else {
-            return
-        }
-        let chore = chores[index]
+              chores[index].status == .waitingApproval,
+              ManagedSettingsService.shared.grantBonusTime(minutes: chores[index].rewardMinutes)
+        else { return false }
         chores[index].status = .approved
         chores[index].completedAt = Date()
         saveChores()
         
-        // Начисляем заработанное время через ManagedSettingsService
-        ManagedSettingsService.shared.grantBonusTime(minutes: chore.rewardMinutes)
-        print("🏆 [ChoreRewardService] Задание одобрено! Начислено +\(chore.rewardMinutes) минут ребёнку")
+        return true
     }
     
     /// Опекун отклоняет выполнение задания

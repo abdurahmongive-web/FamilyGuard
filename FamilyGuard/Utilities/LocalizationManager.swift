@@ -44,6 +44,11 @@ public final class LocalizationManager: ObservableObject {
         }
     }
     
+    var bonusFailureMessage: String {
+        tr("Не удалось добавить время. Проверьте доступ к «Экранному времени» и убедитесь, что общая пауза не превышает 24 часа.",
+           "Could not add time. Check Screen Time access and make sure the total pause is at most 24 hours.")
+    }
+
     public func setLanguage(_ lang: AppLanguage) {
         self.currentLanguage = lang
         UserDefaults.standard.set(lang.rawValue, forKey: languageKey)

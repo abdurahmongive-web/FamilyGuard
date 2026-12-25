@@ -1,7 +1,7 @@
+import base64
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import tempfile
 import time
@@ -23,8 +23,8 @@ app = temp / "FamilyGuardDerived/Build/Products/Debug-iphonesimulator/FamilyGuar
 devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
 runtime = next(key for key, values in reversed(list(devices.items()))
                if "iOS" in key and any("iPhone" in d["name"] for d in values))
-types = json.loads(sim("list", "devicetypes", "-j"))["devicetypes"]
-phone = next(d["identifier"] for d in types if d["name"].startswith("iPhone") and "Pro" in d["name"])
+model = next(d for d in devices[runtime] if "iPhone" in d["name"] and d["isAvailable"])
+phone = model.get("deviceTypeIdentifier") or model["name"]
 ids = []
 try:
     for role in ("parent", "child"):
@@ -44,9 +44,9 @@ try:
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
-    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request"), 1):
+    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request", "answer"), 1):
         atomic(parent / "scenario.json", json.dumps(step).encode())
-        deadline = time.time() + 90
+        deadline = time.time() + 180
         while time.time() < deadline:
             try:
                 sent = json.loads((parent / "link-command.json").read_bytes())
@@ -58,6 +58,15 @@ try:
         else:
             raise RuntimeError("Parent did not send " + action)
         command = (parent / "link-command.json").read_bytes()
+        rules = json.loads(base64.b64decode(sent["rules"]))
+        assert rules["limits"][0]["minutesPerDay"] == 90
+        if step > 1:
+            assert rules["schedules"][0]["startHour"] == 22 and rules["schedules"][0]["endHour"] == 7
+        assert ("block" in rules) == (action == "block")
+        if action == "bonus":
+            bonus_end = rules["bonusUntil"]
+        if action == "answer":
+            assert sent["handledRequest"] == request and abs(rules["bonusUntil"] - bonus_end - 1800) < 0.001
         if action == "block":
             # Simulate loss of connectivity: no delivery or matching receipt.
             time.sleep(3)
@@ -76,14 +85,26 @@ try:
         else:
             raise RuntimeError("No matching receipt for " + action)
         if action == "request":
-            assert response.get("request") is not None
+            request = response["request"]
+            assert request != sent["stamp"]["pair"]
+        if action == "answer":
+            assert response.get("request") is None
+        while time.time() < deadline:
+            try:
+                if json.loads((parent / "confirmed.json").read_bytes()) == response:
+                    break
+            except (FileNotFoundError, ValueError):
+                pass
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("Parent did not accept receipt for " + action)
         results.append({"action": action, "stamp": sent["stamp"], "receipt": response})
         print("PASS", action, flush=True)
     time.sleep(3)
     for udid, role in zip(ids, ("parent", "child")):
         sim("io", udid, "screenshot", str(temp / (role + ".png")))
     (temp / "result.json").write_text(json.dumps({"mode": "simulated file transport", "scenarios": results}, indent=2))
-    print("All six simulated scenarios passed")
+    print("All seven simulated scenarios passed")
 finally:
     for udid in ids:
         for action in ("shutdown", "delete"):

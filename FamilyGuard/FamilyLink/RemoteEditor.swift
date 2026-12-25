@@ -6,7 +6,9 @@ struct RemoteEditor: View {
     @State private var rules: RemoteRules
     @State private var selection: FamilyActivitySelection
     @State private var picker = false
-    @State private var answer = false
+    private enum Reply { case pending, grant, decline }
+    @State private var reply: Reply = .pending
+    @State private var bonusLimit = false
     @ObservedObject private var link: DeviceLink
     let name: String
     @ObservedObject private var language = LocalizationManager.shared
@@ -34,7 +36,17 @@ struct RemoteEditor: View {
                 schedules
                 Section {
                     Button(tr("Отправить правила", "Send rules") + " · " + name) {
-                        Task { await link.publish(rules, from: state, answer: answer) }
+                        var policy = rules
+                        if reply == .grant {
+                            guard let end = BonusWindow.extending(policy.bonusUntil, minutes: 30, now: Date()) else {
+                                bonusLimit = true
+                                return
+                            }
+                            policy.bonusUntil = end
+                        }
+                        let recipient = state
+                        let answering = reply != .pending
+                        Task { await link.publish(policy, from: recipient, answer: answering) }
                     }
                     .buttonStyle(.borderedProminent)
                     Text(tr("Изменения действуют после отправки и получения на iPhone ребёнка. При задержке откройте FamilyGuard на нём.",
@@ -44,6 +56,9 @@ struct RemoteEditor: View {
             }
         }
         .disabled(state.outbox.pending != nil)
+        .alert(tr("Суммарная пауза не может превышать 24 часа.", "The total pause cannot exceed 24 hours."), isPresented: $bonusLimit) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private var controls: some View {
@@ -67,12 +82,23 @@ struct RemoteEditor: View {
             }
             if state.receipt.request != nil && state.receipt.request != state.latest?.handledRequest {
                 Text(tr("Ребёнок просит 30 минут", "Child requests 30 minutes"))
-                Button(tr("Отклонить просьбу", "Decline request")) { answer = true }
-                if answer { Text(tr("Ответ будет отправлен с правилами", "Reply will be sent with rules")) }
-            }
-            Button(tr("Снять дневной лимит на 30 минут", "Pause daily limits for 30 minutes")) {
-                rules.bonusUntil = Date().addingTimeInterval(1800)
-                answer = state.receipt.request != nil
+                Picker(tr("Ответ", "Reply"), selection: $reply) {
+                    Text(tr("Позже", "Later")).tag(Reply.pending)
+                    Text(tr("+30 мин", "+30 min")).tag(Reply.grant)
+                    Text(tr("Отклонить", "Decline")).tag(Reply.decline)
+                }
+                .pickerStyle(.segmented)
+                if reply != .pending {
+                    Text(tr("Ответ будет отправлен с правилами", "Reply will be sent with rules"))
+                }
+            } else {
+                Button(tr("Добавить 30 минут к паузе", "Add 30 minutes to the pause")) {
+                    guard let end = BonusWindow.extending(rules.bonusUntil, minutes: 30, now: Date()) else {
+                        bonusLimit = true
+                        return
+                    }
+                    rules.bonusUntil = end
+                }
             }
             if let end = rules.bonusUntil, end > Date() {
                 Text(tr("Дневная пауза до ", "Daily limits paused until ") + end.formatted())

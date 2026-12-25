@@ -16,7 +16,7 @@ struct RemoteRules: Codable {
                   (0...23).contains(s.startHour) && (0...23).contains(s.endHour) &&
                   (0...59).contains(s.startMinute) && (0...59).contains(s.endMinute) &&
                   (0...1440).contains(s.warningMinutesBefore) && s.hasSelection && s.isValidInterval &&
-                  (s.repeats || s.oneTimeEndDate != nil)
+                  (s.repeats || !s.isEnabled || s.oneTimeEndDate != nil)
               }), (bonusUntil?.timeIntervalSinceNow ?? 0) <= 86400 else { throw LinkFailure.invalidRules }
         if let block, block.applicationTokens.isEmpty && block.categoryTokens.isEmpty && block.webDomainTokens.isEmpty {
             throw LinkFailure.invalidRules
@@ -65,8 +65,8 @@ struct RemoteRules: Codable {
             for rule in changedSchedules where rule.isEnabled {
                 guard monitor.startScheduleMonitoring(for: rule) else { throw LinkFailure.monitoring }
             }
-            if let expiration = activeBonus, oldBonus != expiration {
-                try settings.scheduleRemoteBonus(until: expiration)
+            if let expiration = activeBonus, oldBonus != expiration || !active.contains(DeviceActivityName.bonusExpiration.rawValue) {
+                try settings.scheduleBonusExpiration(until: expiration)
             }
         } catch {
             storage.saveLimits(oldLimits)

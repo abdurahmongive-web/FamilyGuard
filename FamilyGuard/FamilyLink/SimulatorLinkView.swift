@@ -1,12 +1,16 @@
 #if DEBUG && targetEnvironment(simulator)
 import SwiftUI
+import FamilyControls
 
 struct SimulatorLinkView: View {
     let role: String
     @State private var status = "Waiting"
     @State private var installed: LinkStamp?
     @State private var receiptState: LinkReceipt?
-    @State private var revision = 0
+    @State private var sent: LinkEnvelope?
+    @State private var previous: LinkEnvelope?
+    @State private var confirmed: LinkReceipt?
+    private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer"]
     private let pair = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private var directory: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     private var command: URL { directory.appendingPathComponent("link-command.json") }
@@ -31,41 +35,71 @@ struct SimulatorLinkView: View {
     }
 
     private func tick() {
-        if role == "parent" {
-            if let data = try? Data(contentsOf: scenario),
-               let step = try? JSONDecoder().decode(Int.self, from: data), step != revision,
-               (1...6).contains(step) {
-                let stamp = LinkStamp(pair: pair, revision: step, change: UUID())
-                let names = ["limit", "schedule", "block", "unblock", "bonus", "request"]
-                let payload = try? JSONEncoder().encode(["action": names[step - 1]])
-                let message = LinkEnvelope(stamp: stamp, rules: payload ?? Data(), disconnect: false, handledRequest: nil)
-                if let data = try? JSONEncoder().encode(message), (try? data.write(to: command, options: .atomic)) != nil {
-                    revision = step
-                    status = "Sent " + names[step - 1]
-                }
+        do {
+            if role == "parent" { try sendOrConfirm() }
+            else if let data = try? Data(contentsOf: command) {
+                try receive(JSONDecoder().decode(LinkEnvelope.self, from: data))
             }
-            if let data = try? Data(contentsOf: receipt),
-               let reply = try? JSONDecoder().decode(LinkReceipt.self, from: data),
-               let sentData = try? Data(contentsOf: command),
-               let sent = try? JSONDecoder().decode(LinkEnvelope.self, from: sentData),
-               reply.confirms(sent.stamp) { status = "Child confirmed revision \(sent.stamp.revision)" }
-        } else if let data = try? Data(contentsOf: command),
-                  let message = try? JSONDecoder().decode(LinkEnvelope.self, from: data) {
-            do {
-                var reply = receiptState ?? LinkReceipt(pair: pair)
-                var applied = installed
-                try reply.receive(message, installed: &applied, authorized: true) {
-                    let rule = try JSONDecoder().decode([String: String].self, from: message.rules)
-                    guard let action = rule["action"], ["limit", "schedule", "block", "unblock", "bonus", "request"].contains(action)
-                    else { throw LinkFailure.invalidRules }
-                    status = "Simulated " + action
-                }
-                if message.stamp.revision == 6 { reply.request = pair }
-                installed = applied
-                receiptState = reply
-                try JSONEncoder().encode(reply).write(to: receipt, options: .atomic)
-            } catch { status = "Delivery failed" }
+        } catch { status = "Delivery failed: \(error)" }
+    }
+
+    private func sendOrConfirm() throws {
+        let decoder = JSONDecoder()
+        if let sent, confirmed?.stamp != sent.stamp, let data = try? Data(contentsOf: receipt) {
+            let reply = try decoder.decode(LinkReceipt.self, from: data)
+            if try reply.accepts(for: pair, sent: sent.stamp, after: confirmed), reply.confirms(sent.stamp) {
+                try data.write(to: directory.appendingPathComponent("confirmed.json"), options: .atomic)
+                confirmed = reply
+                status = "Child confirmed revision \(sent.stamp.revision)"
+            }
         }
+        guard let data = try? Data(contentsOf: scenario),
+              let step = try? decoder.decode(Int.self, from: data),
+              (1...names.count).contains(step), step == (sent?.stamp.revision ?? 0) + 1,
+              confirmed?.stamp == sent?.stamp else { return }
+
+        // Exercise the real policy codec without issuing Screen Time writes.
+        // The simulator has no authorized selection tokens.
+        var policy = try sent.map { try decoder.decode(RemoteRules.self, from: $0.rules) } ?? RemoteRules()
+        let empty = FamilyActivitySelection()
+        switch step {
+        case 1: policy.limits = [AppLimit(name: "Games", minutesPerDay: 90, selection: empty)]
+        case 2: policy.schedules = [.bedtimePreset(selection: empty)]
+        case 3: policy.block = empty
+        case 4: policy.block = nil
+        case 5: policy.bonusUntil = Date().addingTimeInterval(3600)
+        case 7:
+            guard confirmed?.request != nil else { throw LinkFailure.conflict }
+            policy.bonusUntil = BonusWindow.extending(policy.bonusUntil, minutes: 30, now: Date())
+        default: break
+        }
+        var queue = LinkOutbox(previous: sent?.stamp)
+        try queue.enqueue(pair: pair, rules: JSONEncoder().encode(policy), disconnect: false,
+                          request: step == 7 ? confirmed?.request : nil)
+        guard let next = queue.pending, try queue.needsWrite(over: sent) else { throw LinkFailure.conflict }
+        try JSONEncoder().encode(next).write(to: command, options: .atomic)
+        sent = next
+        status = "Sent " + names[step - 1]
+    }
+
+    private func receive(_ message: LinkEnvelope) throws {
+        var reply = receiptState ?? LinkReceipt(pair: pair)
+        var applied = installed
+        let step = message.stamp.revision
+        guard (1...names.count).contains(step) else { throw LinkFailure.invalidRules }
+        try reply.receive(message, installed: &applied, authorized: true, previous: previous) {
+            let policy = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
+            guard policy.limits.first?.minutesPerDay == 90,
+                  (step < 2 || policy.schedules.first?.durationMinutes == 540),
+                  (policy.block != nil) == (step == 3),
+                  (policy.bonusUntil != nil) == (step >= 5) else { throw LinkFailure.invalidRules }
+            status = "Simulated " + names[step - 1]
+        }
+        if step == 6 && reply.request == nil { try reply.askForTime() }
+        try JSONEncoder().encode(reply).write(to: receipt, options: .atomic)
+        previous = message
+        installed = applied
+        receiptState = reply
     }
 }
 #endif

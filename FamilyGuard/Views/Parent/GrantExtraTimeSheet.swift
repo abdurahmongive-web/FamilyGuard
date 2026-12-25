@@ -12,6 +12,8 @@ public struct GrantExtraTimeSheet: View {
     @EnvironmentObject private var managedSettingsService: ManagedSettingsService
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
+    @State private var bonusFailed = false
+
     public init() {}
     
     public var body: some View {
@@ -37,8 +39,8 @@ public struct GrantExtraTimeSheet: View {
                         .fontWeight(.bold)
                     
                     Text(localizationManager.tr(
-                        "Выберите, на сколько продлить доступ ребёнку сверх установленного лимита.",
-                        "Choose how much extra time to grant beyond the daily limit."
+                        "Дополнительное время действует только на дневной лимит. Ручная блокировка и расписания остаются в силе.",
+                        "Extra time only pauses daily limits. Manual blocks and schedules stay active."
                     ))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
@@ -79,13 +81,11 @@ public struct GrantExtraTimeSheet: View {
 
                         ForEach(ExtraTimeOption.allCases) { option in
                             Button(action: {
-                                if managedSettingsService.isBlockNowActive {
-                                    managedSettingsService.unblock()
-                                }
                                 if option == .unlimitedToday {
                                     managedSettingsService.removeDailyLimitForToday()
-                                } else {
-                                    managedSettingsService.grantBonusTime(minutes: option.minutes)
+                                } else if !managedSettingsService.grantBonusTime(minutes: option.minutes) {
+                                    bonusFailed = true
+                                    return
                                 }
                                 dismiss()
                             }) {
@@ -121,6 +121,9 @@ public struct GrantExtraTimeSheet: View {
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             .navigationTitle(localizationManager.tr("Продление времени", "Grant Time"))
             .navigationBarTitleDisplayMode(.inline)
+            .alert(localizationManager.bonusFailureMessage, isPresented: $bonusFailed) {
+                Button("OK", role: .cancel) {}
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(localizationManager.tr("Отмена", "Cancel")) { dismiss() }

@@ -43,6 +43,7 @@ struct FamilyGuardApp: App {
         switch screenshotScreen {
         case "parent": GuardianHome()
         case "child": ChildDashboardView()
+        case "grant", "grant-en": GrantExtraTimeSheet()
         case "profiles": NavigationStack { ChildProfilesView() }
         case "rewards": NavigationStack { ParentRewardsDashboardView() }
         case "devices": NavigationStack { FamilyLinkView(role: .parent) }

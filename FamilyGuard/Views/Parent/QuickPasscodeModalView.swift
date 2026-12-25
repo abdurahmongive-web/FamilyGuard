@@ -109,7 +109,7 @@ public struct QuickPasscodeModalView: View {
                     }
                 } else {
                     VStack(spacing: 12) {
-                        Text(localizationManager.tr("Выберите действие:", "Choose an action:"))
+                        Text(localizationManager.tr("Бонус действует только на дневной лимит", "Extra time only pauses daily limits"))
                             .font(.headline)
                         
                         if managedSettingsService.isBlockNowActive {
@@ -126,12 +126,7 @@ public struct QuickPasscodeModalView: View {
                         }
                         
                         Button(localizationManager.tr("+15 минут", "+15 minutes")) {
-                            guard consumeAccess() else { return }
-                            if managedSettingsService.isBlockNowActive {
-                                managedSettingsService.unblock()
-                            }
-                            managedSettingsService.grantBonusTime(minutes: 15)
-                            dismiss()
+                            addTime(15)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
@@ -140,12 +135,7 @@ public struct QuickPasscodeModalView: View {
                         .cornerRadius(12)
                         
                         Button(localizationManager.tr("+30 минут", "+30 minutes")) {
-                            guard consumeAccess() else { return }
-                            if managedSettingsService.isBlockNowActive {
-                                managedSettingsService.unblock()
-                            }
-                            managedSettingsService.grantBonusTime(minutes: 30)
-                            dismiss()
+                            addTime(30)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
@@ -154,12 +144,7 @@ public struct QuickPasscodeModalView: View {
                         .cornerRadius(12)
                         
                         Button(localizationManager.tr("+1 час", "+1 hour")) {
-                            guard consumeAccess() else { return }
-                            if managedSettingsService.isBlockNowActive {
-                                managedSettingsService.unblock()
-                            }
-                            managedSettingsService.grantBonusTime(minutes: 60)
-                            dismiss()
+                            addTime(60)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
@@ -167,11 +152,8 @@ public struct QuickPasscodeModalView: View {
                         .foregroundColor(.blue)
                         .cornerRadius(12)
                         
-                        Button(localizationManager.tr("Снять ограничения на сегодня", "Remove Restrictions Today")) {
+                        Button(localizationManager.tr("Снять дневной лимит", "Lift today’s daily limit")) {
                             guard consumeAccess() else { return }
-                            if managedSettingsService.isBlockNowActive {
-                                managedSettingsService.unblock()
-                            }
                             managedSettingsService.removeDailyLimitForToday()
                             dismiss()
                         }
@@ -234,6 +216,15 @@ public struct QuickPasscodeModalView: View {
         enteredCode = ""
         grant.invalidate()
         isCodeValid = false
+    }
+
+    private func addTime(_ minutes: Int) {
+        guard consumeAccess() else { return }
+        guard managedSettingsService.grantBonusTime(minutes: minutes) else {
+            errorMessage = localizationManager.bonusFailureMessage
+            return
+        }
+        dismiss()
     }
 
     private func consumeAccess() -> Bool {

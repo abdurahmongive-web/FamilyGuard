@@ -35,7 +35,6 @@ public final class ManagedSettingsService: ObservableObject {
     @Published public var isStudyFocusActive: Bool = false
     
     private var bonusTimerTask: Task<Void, Never>?
-    private var scheduledBonusMonitorExpiration: Date?
     
     private init() {
         refreshFromStorage()
@@ -61,7 +60,6 @@ public final class ManagedSettingsService: ObservableObject {
             bonusTimerTask?.cancel()
             bonusTimerTask = nil
             bonusTimeRemainingMinutes = 0
-            scheduledBonusMonitorExpiration = nil
             if AppGroupStorage.shared.isAppGroupAvailable {
                 let center = DeviceActivityCenter()
                 if center.activities.contains(.bonusExpiration) {
@@ -78,7 +76,10 @@ public final class ManagedSettingsService: ObservableObject {
             let remainingMins = max(1, Int(ceil(remainingSeconds / 60.0)))
             bonusTimeRemainingMinutes = remainingMins
             scheduleBonusExpirationTask(until: expiration)
-            scheduleBonusExpirationMonitoringIfNeeded(from: Date(), until: expiration)
+            if !DeviceActivityCenter().activities.contains(.bonusExpiration) {
+                do { try scheduleBonusExpiration(until: expiration) }
+                catch { reapplyLimitAfterBonus() }
+            }
         }
     }
     
@@ -100,53 +101,18 @@ public final class ManagedSettingsService: ObservableObject {
     }
 
     // Do not lift a limit unless iOS accepted a background expiration monitor.
-    func scheduleRemoteBonus(until end: Date) throws {
+    func scheduleBonusExpiration(until end: Date) throws {
+        guard AppGroupStorage.shared.isAppGroupAvailable,
+              AuthorizationCenter.shared.authorizationStatus == .approved else { throw LinkFailure.authorization }
         let calendar = Calendar.current
-        let start = min(Date(), end.addingTimeInterval(-16 * 60))
+        let start = BonusWindow.monitorStart(for: end, now: Date())
         let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
         let schedule = DeviceActivitySchedule(intervalStart: calendar.dateComponents(fields, from: start),
                                               intervalEnd: calendar.dateComponents(fields, from: end),
                                               repeats: false)
         try DeviceActivityCenter().startMonitoring(.bonusExpiration, during: schedule)
-        scheduledBonusMonitorExpiration = end
     }
 
-    private func scheduleBonusExpirationMonitoringIfNeeded(from startDate: Date, until expireDate: Date) {
-        guard AppGroupStorage.shared.isAppGroupAvailable else { return }
-        let remaining = expireDate.timeIntervalSince(startDate)
-        // Не отменяем уже запланированный фоновый монитор .bonusExpiration, когда осталось < 15 минут.
-        guard remaining >= 15 * 60 else { return }
-        
-        // Ограничиваем интервал < 24 часов, чтобы start и end не совпали
-        let cappedEnd = min(expireDate, startDate.addingTimeInterval(23 * 3600 + 59 * 60))
-        guard cappedEnd.timeIntervalSince(startDate) >= 15 * 60 else { return }
-
-        let center = DeviceActivityCenter()
-        if center.activities.contains(.bonusExpiration),
-           let scheduledEnd = scheduledBonusMonitorExpiration,
-           abs(scheduledEnd.timeIntervalSince(cappedEnd)) < 5 {
-            return
-        }
-
-        center.stopMonitoring([.bonusExpiration])
-        scheduledBonusMonitorExpiration = nil
-        
-        let calendar = Calendar.current
-        let startComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: startDate)
-        let endComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: cappedEnd)
-        let schedule = DeviceActivitySchedule(
-            intervalStart: startComponents,
-            intervalEnd: endComponents,
-            repeats: false
-        )
-        do {
-            try center.startMonitoring(.bonusExpiration, during: schedule, events: [:])
-            scheduledBonusMonitorExpiration = cappedEnd
-        } catch {
-            print("⚠️ [ManagedSettingsService] Не удалось запланировать фоновое истечение бонуса: \(error)")
-        }
-    }
-    
     // MARK: - Block Now (Мгновенная блокировка)
     
     @discardableResult
@@ -173,33 +139,21 @@ public final class ManagedSettingsService: ObservableObject {
     // MARK: - Bonus Time (+15м, +30м, +1ч, +2ч, +3ч)
     
     /// Выдаёт ребёнку бонусное дополнительное время сверх лимита (макс. 1440 мин = 24 ч)
-    public func grantBonusTime(minutes: Int) {
-        let clampedMinutes = min(max(minutes, 1), 1440)
-        guard minutes > 0 else { return }
-        
-        // Снимаем текущую блокировку дневного лимита
-        dailyLimitStore.clearAllSettings()
-        
+    @discardableResult
+    public func grantBonusTime(minutes: Int) -> Bool {
+        let storage = AppGroupStorage.shared
         let now = Date()
-        let existingExpiration = AppGroupStorage.shared.getBonusTimeExpiration()
-        let baseDate: Date
-        if let existingExpiration, existingExpiration > now {
-            baseDate = existingExpiration
-        } else {
-            baseDate = now
-        }
-        let addedSeconds = TimeInterval(clampedMinutes) * 60.0
-        let maxExpiration = now.addingTimeInterval(1440 * 60.0)
-        let expireDate = min(baseDate.addingTimeInterval(addedSeconds), maxExpiration)
-        let totalRemainingSeconds = max(expireDate.timeIntervalSince(now), 1)
-        
-        bonusTimeRemainingMinutes = max(1, Int(ceil(totalRemainingSeconds / 60.0)))
-        AppGroupStorage.shared.setBonusTimeExpiration(expireDate)
-        
-        print("🎁 [ManagedSettingsService] Выдано бонусное время: +\(clampedMinutes) минут (до \(expireDate))")
-        
-        scheduleBonusExpirationTask(until: expireDate)
-        scheduleBonusExpirationMonitoringIfNeeded(from: now, until: expireDate)
+        guard let end = BonusWindow.extending(storage.getBonusTimeExpiration(), minutes: minutes, now: now)
+        else { return false }
+        do { try scheduleBonusExpiration(until: end) }
+        catch { return false }
+
+        storage.setBonusTimeExpiration(end)
+        guard storage.getBonusTimeExpiration() == end else { return false }
+        bonusTimeRemainingMinutes = max(1, Int(ceil(end.timeIntervalSince(now) / 60)))
+        scheduleBonusExpirationTask(until: end)
+        dailyLimitStore.clearAllSettings()
+        return true
     }
     
     /// Полное снятие лимита до конца сегодняшнего дня
@@ -207,7 +161,6 @@ public final class ManagedSettingsService: ObservableObject {
         bonusTimerTask?.cancel()
         bonusTimerTask = nil
         bonusTimeRemainingMinutes = 0
-        scheduledBonusMonitorExpiration = nil
         if AppGroupStorage.shared.isAppGroupAvailable {
             DeviceActivityCenter().stopMonitoring([.bonusExpiration])
         }
@@ -222,7 +175,6 @@ public final class ManagedSettingsService: ObservableObject {
     private func reapplyLimitAfterBonus() {
         bonusTimerTask?.cancel()
         bonusTimerTask = nil
-        scheduledBonusMonitorExpiration = nil
         if AppGroupStorage.shared.isAppGroupAvailable {
             DeviceActivityCenter().stopMonitoring([.bonusExpiration])
         }
@@ -444,7 +396,6 @@ public final class ManagedSettingsService: ObservableObject {
     public func removeAllRestrictions() {
         bonusTimerTask?.cancel()
         bonusTimerTask = nil
-        scheduledBonusMonitorExpiration = nil
         if AppGroupStorage.shared.isAppGroupAvailable {
             DeviceActivityCenter().stopMonitoring([.bonusExpiration])
         }

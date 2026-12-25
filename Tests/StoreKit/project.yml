@@ -29,6 +29,10 @@ targets:
       - sdk: StoreKitTest.framework
     sources:
       - StoreTests.swift
+      - RuleTests.swift
+      - ../../FamilyGuard/Services/BonusWindow.swift
+      - ../../FamilyGuard/Models/BlockSchedule.swift
+      - ../../FamilyGuard/Models/AppLimit.swift
       - path: Monthly.storekit
         buildPhase: resources
       - path: ../../FamilyGuard.storekit
