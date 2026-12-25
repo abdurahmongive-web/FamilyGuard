@@ -37,10 +37,16 @@ jobs:
             xcrun simctl install "$PHONE" "$UI_APP"
             echo 'Screenshot run installed UI-only app because unsigned extensions cannot be installed in this simulator.' >> "$GITHUB_STEP_SUMMARY"
           fi
-          for screen in parent child profiles rewards devices settings pro child-quests; do
+          for screen in parent profiles devices settings pro child-quests rewards child; do
             xcrun simctl terminate "$PHONE" com.familyguard.FamilyGuard || true
-            xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "$screen"
-            sleep 3
+            launch_output=$(xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "$screen")
+            echo "$screen: $launch_output"
+            sleep 8
+            app_pid=${launch_output##*: }
+            if ! ps -p "$app_pid" > /dev/null; then
+              echo "FamilyGuard exited before capturing $screen" >&2
+              xcrun simctl spawn "$PHONE" log show --last 20s --style compact --predicate 'process == "FamilyGuard"' | tail -n 80 || true
+            fi
             xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/interface-before/$screen.png"
           done
       - uses: actions/upload-artifact@v4
