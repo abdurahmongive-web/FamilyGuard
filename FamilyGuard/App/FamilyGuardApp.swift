@@ -32,6 +32,28 @@ struct FamilyGuardApp: App {
         return nil
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    private var screenshotScreen: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--screenshot-screen"), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    @ViewBuilder private var screenshotContent: some View {
+        switch screenshotScreen {
+        case "parent": NavigationStack { ParentDashboardView() }
+        case "child": NavigationStack { ChildDashboardView() }
+        case "profiles": NavigationStack { ChildProfilesView() }
+        case "rewards": NavigationStack { ParentRewardsDashboardView() }
+        case "devices": NavigationStack { FamilyLinkView(role: .parent) }
+        case "settings": NavigationStack { OptionalFeaturesSettingsView() }
+        case "pro": PaywallView()
+        case "child-quests": NavigationStack { ChildQuestsView() }
+        default: currentContentView
+        }
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
@@ -47,7 +69,11 @@ struct FamilyGuardApp: App {
     }
 
     private var applicationContent: some View {
+            #if DEBUG && targetEnvironment(simulator)
+            screenshotContent
+            #else
             currentContentView
+            #endif
                 .environmentObject(appState)
                 .environmentObject(familyControlsService)
                 .environmentObject(managedSettingsService)

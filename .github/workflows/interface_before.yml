@@ -1,0 +1,42 @@
+name: FamilyGuard current interface screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/familyguard-link-faults
+    paths:
+      - .github/workflows/interface_before.yml
+      - FamilyGuard/App/FamilyGuardApp.swift
+jobs:
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build current simulator app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/FamilyGuardScreens" CODE_SIGNING_ALLOWED=NO
+      - name: Capture unchanged screens
+        run: |
+          set -euo pipefail
+          PHONE=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); print(next(x["udid"] for items in d["devices"].values() for x in items if x.get("isAvailable") and "iPhone" in x["name"]))')
+          APP="$RUNNER_TEMP/FamilyGuardScreens/Build/Products/Debug-iphonesimulator/FamilyGuard.app"
+          mkdir -p "$RUNNER_TEMP/interface-before"
+          xcrun simctl boot "$PHONE"
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl status_bar "$PHONE" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$PHONE" "$APP"
+          for screen in parent child profiles rewards devices settings pro child-quests; do
+            xcrun simctl terminate "$PHONE" com.familyguard.FamilyGuard || true
+            xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "$screen"
+            sleep 3
+            xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/interface-before/$screen.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: familyguard-interface-before
+          path: ${{ runner.temp }}/interface-before/*.png
+          if-no-files-found: error
