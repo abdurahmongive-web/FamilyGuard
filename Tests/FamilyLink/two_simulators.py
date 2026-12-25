@@ -30,8 +30,17 @@ try:
     for role in ("parent", "child"):
         udid = sim("create", "FamilyGuard Test " + role, phone, runtime)
         ids.append(udid)
-        sim("boot", udid)
-        sim("bootstatus", udid, "-b")
+        # A second simulator may time out while launchd is starting. Retry only
+        # the boot phase, never the assertions or delivery of a test command.
+        for attempt in range(2):
+            try:
+                sim("bootstatus", udid, "-b")
+                break
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt:
+                    raise
+                subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, timeout=90)
+                time.sleep(5)
         sim("install", udid, str(app))
     docs = []
     for udid, role in zip(ids, ("parent", "child")):
