@@ -11,7 +11,7 @@ on:
       - FamilyGuard/FamilyLink/FamilyLinkView.swift
 jobs:
   screenshots:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,7 @@ jobs:
             xcrun simctl install "$PHONE" "$UI_APP"
             echo 'Screenshot run installed UI-only app because unsigned extensions cannot be installed in this simulator.' >> "$GITHUB_STEP_SUMMARY"
           fi
+          ready="$(xcrun simctl get_app_container "$PHONE" com.familyguard.FamilyGuard data)/tmp/fg-rendered"
           for screen in parent child profiles devices settings pro child-quests rewards parent-dark child-dark; do
             appearance=light
             if [[ "$screen" == *-dark ]]; then appearance=dark; fi
@@ -46,10 +47,14 @@ jobs:
             xcrun simctl terminate "$PHONE" com.familyguard.FamilyGuard || true
             launch_output=$(xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "${screen%-dark}" -familyguard.selectedLanguage ru -AppleLanguages "(ru)" -AppleLocale ru_RU)
             echo "$screen: $launch_output"
-            sleep 8
             app_pid=${launch_output##*: }
-            if ! ps -p "$app_pid" > /dev/null; then
-              echo "FamilyGuard exited before capturing $screen" >&2
+            for attempt in {1..60}; do
+              if [[ -f "$ready" && "$(cat "$ready")" == "$app_pid" ]]; then break; fi
+              sleep 1
+            done
+            sleep 4
+            if ! ps -p "$app_pid" > /dev/null || [[ ! -f "$ready" || "$(cat "$ready")" != "$app_pid" ]]; then
+              echo "FamilyGuard did not render $screen" >&2
               xcrun simctl spawn "$PHONE" log show --last 20s --style compact --predicate 'process == "FamilyGuard"' | tail -n 80 || true
               exit 1
             fi

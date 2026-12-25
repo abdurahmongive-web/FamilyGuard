@@ -71,6 +71,14 @@ struct FamilyGuardApp: App {
     @ViewBuilder private var rootContent: some View {
         #if DEBUG && targetEnvironment(simulator)
         screenshotContent
+            .onAppear {
+                guard screenshotScreen != nil else { return }
+                // An active process may still be on the launch screen on a busy simulator.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("fg-rendered")
+                    try? String(ProcessInfo.processInfo.processIdentifier).write(to: marker, atomically: true, encoding: .utf8)
+                }
+            }
         #else
         currentContentView
         #endif
