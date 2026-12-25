@@ -30,7 +30,13 @@ jobs:
           xcrun simctl boot "$PHONE"
           xcrun simctl bootstatus "$PHONE" -b
           xcrun simctl status_bar "$PHONE" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
-          xcrun simctl install "$PHONE" "$APP"
+          if ! xcrun simctl install "$PHONE" "$APP"; then
+            UI_APP="$RUNNER_TEMP/FamilyGuardScreenshotUI.app"
+            cp -R "$APP" "$UI_APP"
+            rm -rf "$UI_APP/PlugIns" "$UI_APP/Extensions"
+            xcrun simctl install "$PHONE" "$UI_APP"
+            echo 'Screenshot run installed UI-only app because unsigned extensions cannot be installed in this simulator.' >> "$GITHUB_STEP_SUMMARY"
+          fi
           for screen in parent child profiles rewards devices settings pro child-quests; do
             xcrun simctl terminate "$PHONE" com.familyguard.FamilyGuard || true
             xcrun simctl launch "$PHONE" com.familyguard.FamilyGuard --screenshot-screen "$screen"
