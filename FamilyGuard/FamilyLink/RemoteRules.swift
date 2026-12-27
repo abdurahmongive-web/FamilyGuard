@@ -16,7 +16,7 @@ struct RemoteRules: Codable {
                   (0...23).contains(s.startHour) && (0...23).contains(s.endHour) &&
                   (0...59).contains(s.startMinute) && (0...59).contains(s.endMinute) &&
                   (0...1440).contains(s.warningMinutesBefore) && s.hasSelection && s.isValidInterval &&
-                  (s.repeats || !s.isEnabled || s.oneTimeEndDate != nil)
+                  s.hasValidDeadline
               }), (bonusUntil?.timeIntervalSinceNow ?? 0) <= 86400 else { throw LinkFailure.invalidRules }
         if let block, block.applicationTokens.isEmpty && block.categoryTokens.isEmpty && block.webDomainTokens.isEmpty {
             throw LinkFailure.invalidRules
@@ -54,13 +54,21 @@ struct RemoteRules: Codable {
                 $0.startMinute == rule.startMinute && $0.endHour == rule.endHour &&
                 $0.endMinute == rule.endMinute && $0.selection == rule.selection &&
                 $0.isEnabled == rule.isEnabled && $0.repeats == rule.repeats &&
-                $0.warningMinutesBefore == rule.warningMinutesBefore && $0.oneTimeEndDate == rule.oneTimeEndDate }
+                $0.warningMinutesBefore == rule.warningMinutesBefore &&
+                $0.oneTimeStartDate == rule.oneTimeStartDate && $0.oneTimeEndDate == rule.oneTimeEndDate }
         }
+        var requested = Set(limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" })
+        requested.formUnion(activeSchedules.filter(\.isEnabled).map { $0.activityName.rawValue })
+        if activeBonus != nil { requested.insert(DeviceActivityName.bonusExpiration.rawValue) }
+        let retire = RestrictionPolicy.retireBeforeInstalling(active: active, requested: requested)
         storage.saveLimits(limits)
         storage.saveSchedules(activeSchedules)
         do {
             guard storage.loadLimits() == limits, storage.loadSchedules() == activeSchedules else {
                 throw LinkFailure.storage
+            }
+            if !retire.isEmpty {
+                DeviceActivityCenter().stopMonitoring(retire.map { DeviceActivityName($0) })
             }
             for rule in changedLimits where rule.isEnabled {
                 guard monitor.startDailyLimitMonitoring(for: rule) else { throw LinkFailure.monitoring }
@@ -74,15 +82,20 @@ struct RemoteRules: Codable {
         } catch {
             storage.saveLimits(oldLimits)
             storage.saveSchedules(oldSchedules)
-            for rule in changedLimits {
-                if let old = oldLimits.first(where: { $0.id == rule.id && $0.isEnabled }) {
-                    monitor.startDailyLimitMonitoring(for: old)
-                } else { monitor.stopDailyLimitMonitoring(for: rule) }
+            // Free newly allocated slots before restoring the previous set.
+            for rule in changedLimits where !active.contains("com.familyguard.limit.\(rule.id.uuidString)") {
+                monitor.stopDailyLimitMonitoring(for: rule)
             }
-            for rule in changedSchedules {
-                if let old = oldSchedules.first(where: { $0.id == rule.id && $0.isEnabled }) {
-                    monitor.startScheduleMonitoring(for: old)
-                } else { monitor.stopScheduleMonitoring(for: rule) }
+            for rule in changedSchedules where !active.contains(rule.activityName.rawValue) {
+                monitor.stopScheduleMonitoring(for: rule)
+            }
+            for old in oldLimits where old.isEnabled && (retire.contains("com.familyguard.limit.\(old.id.uuidString)") ||
+                changedLimits.contains(where: { $0.id == old.id })) {
+                monitor.startDailyLimitMonitoring(for: old)
+            }
+            for old in oldSchedules where old.isEnabled && (retire.contains(old.activityName.rawValue) ||
+                changedSchedules.contains(where: { $0.id == old.id })) {
+                monitor.startScheduleMonitoring(for: old)
             }
             settings.refreshFromStorage()
             throw error
@@ -96,12 +109,10 @@ struct RemoteRules: Codable {
         if interrupted {
             // Storage may already contain the new list while removed timers
             // still exist in iOS. Only remove obsolete FamilyGuard rule timers.
-            let expected = Set(limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" }
-                               + activeSchedules.filter(\.isEnabled).map { $0.activityName.rawValue })
             let center = DeviceActivityCenter()
             let obsolete = center.activities.filter {
                 ($0.rawValue.hasPrefix("com.familyguard.limit.") || $0.rawValue.hasPrefix("com.familyguard.custom.")) &&
-                !expected.contains($0.rawValue)
+                !requested.contains($0.rawValue)
             }
             if !obsolete.isEmpty { center.stopMonitoring(obsolete) }
         }

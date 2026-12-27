@@ -120,6 +120,7 @@ enum StorageKeys {
     
     /// Активен ли режим "Block Now" (мгновенная блокировка)
     static let isBlockNowActive = "familyguard.isBlockNowActive"
+    static let blockNowSelection = "familyguard.blockNowSelection"
     
     /// Настройки лимитов (массив лимитов в формате Data)
     static let limitsConfiguration = "familyguard.limitsConfig"

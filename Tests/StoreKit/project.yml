@@ -31,6 +31,7 @@ targets:
       - StoreTests.swift
       - RuleTests.swift
       - ../../FamilyGuard/Services/BonusWindow.swift
+      - ../../FamilyGuard/Services/RestrictionPolicy.swift
       - ../../FamilyGuard/Models/BlockSchedule.swift
       - ../../FamilyGuard/Models/AppLimit.swift
       - path: Monthly.storekit

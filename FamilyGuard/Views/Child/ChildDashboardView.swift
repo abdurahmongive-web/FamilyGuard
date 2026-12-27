@@ -207,7 +207,7 @@ public struct ChildDashboardView: View {
             return localizationManager.tr("Доступ закрыт", "Access Blocked")
         }
         if managedSettingsService.isDailyLimitSuspendedToday {
-            return localizationManager.tr("Без лимита", "Unlimited Today")
+            return localizationManager.tr("Дневной лимит снят", "Daily limit lifted")
         }
         if managedSettingsService.bonusTimeRemainingMinutes > 0 {
             return localizationManager.tr("+\(managedSettingsService.bonusTimeRemainingMinutes) мин", "+\(managedSettingsService.bonusTimeRemainingMinutes) min")
@@ -229,17 +229,20 @@ public struct ChildDashboardView: View {
             return localizationManager.tr("Нет активных расписаний", "No active schedules")
         }
         
-        if let active = activeOrUpcoming.first(where: { $0.isCurrentlyActive(at: now) }) {
-            if active.isBedtime && managedSettingsService.isBedtimeSuspendedTonight {
-                return localizationManager.tr(
-                    "\(active.name): разрешено на эту ночь",
-                    "\(active.name): allowed tonight"
-                )
-            }
+        let policy = AppGroupStorage.shared.restrictionPolicy
+        let enforced = policy.activeSchedules(activeOrUpcoming)
+        if enforced.count > 1 {
+            let names = enforced.map(\.name).joined(separator: ", ")
+            return localizationManager.tr("Действуют расписания: \(names)", "Active schedules: \(names)")
+        }
+        if let active = enforced.first {
             return localizationManager.tr(
                 "Сейчас активно: \(active.name) (до \(active.formattedEndTime))",
                 "Active now: \(active.name) (until \(active.formattedEndTime))"
             )
+        }
+        if policy.bedtimeSuspended && activeOrUpcoming.contains(where: { $0.isBedtime && $0.isCurrentlyActive(at: now) }) {
+            return localizationManager.tr("Ночной режим пропущен", "Bedtime skipped tonight")
         }
         
         let upcomingCandidates = activeOrUpcoming.compactMap { schedule -> (schedule: BlockSchedule, startDate: Date)? in

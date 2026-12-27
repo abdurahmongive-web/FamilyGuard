@@ -369,28 +369,15 @@ struct ScheduleListView: View {
         guard let index = schedules.firstIndex(where: { $0.id == scheduleID }) else { return }
         guard schedules[index].isEnabled != isEnabled else { return }
         
-        let previousOneTimeEndDate = schedules[index].oneTimeEndDate
+        let previous = schedules[index]
         schedules[index].isEnabled = isEnabled
-        if !schedules[index].repeats {
-            if isEnabled {
-                schedules[index].oneTimeEndDate = BlockSchedule.computeOneTimeWindow(
-                    startHour: schedules[index].startHour,
-                    startMinute: schedules[index].startMinute,
-                    endHour: schedules[index].endHour,
-                    endMinute: schedules[index].endMinute,
-                    relativeTo: Date()
-                )?.end
-            } else {
-                schedules[index].oneTimeEndDate = nil
-            }
-        }
+        if !schedules[index].repeats { schedules[index].setOneTimeWindow(at: Date()) }
         saveSchedules()
         
         if isEnabled {
             let started = deviceActivityService.startScheduleMonitoring(for: schedules[index])
             if !started {
-                schedules[index].isEnabled = false
-                schedules[index].oneTimeEndDate = previousOneTimeEndDate
+                schedules[index] = previous
                 saveSchedules()
                 errorAlertMessage = deviceActivityService.errorMessage ?? "Failed to start schedule monitoring."
                 showErrorAlert = true

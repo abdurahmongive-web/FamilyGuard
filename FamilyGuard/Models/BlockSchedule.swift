@@ -66,6 +66,9 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
 
     /// Момент завершения одноразового расписания (nil для повторяющихся расписаний).
     var oneTimeEndDate: Date?
+    // Keep a one-off interval fixed when the device changes time zones.
+    // An older record without a start still uses its original end.
+    private(set) var oneTimeStartDate: Date?
     
     // MARK: - Init
     
@@ -109,9 +112,29 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         } else {
             self.oneTimeEndDate = nil
         }
+        self.oneTimeStartDate = oneTimeWindow(forEndDate: self.oneTimeEndDate)?.start
     }
     
     // MARK: - Computed Properties
+
+    mutating func setOneTimeWindow(at date: Date, calendar: Calendar = .current) {
+        let next = isEnabled && !repeats ? Self.computeOneTimeWindow(
+            startHour: startHour, startMinute: startMinute, endHour: endHour, endMinute: endMinute,
+            relativeTo: date, calendar: calendar) : nil
+        oneTimeStartDate = next?.start
+        oneTimeEndDate = next?.end
+    }
+
+    func window(at date: Date, calendar: Calendar = .current) -> (start: Date, end: Date)? {
+        guard isEnabled, isValidInterval else { return nil }
+        if !repeats {
+            guard let end = effectiveOneTimeEndDate, end > date else { return nil }
+            return oneTimeWindow(forEndDate: end, calendar: calendar)
+        }
+        return Self.computeOneTimeWindow(startHour: startHour, startMinute: startMinute,
+                                         endHour: endHour, endMinute: endMinute,
+                                         relativeTo: date, calendar: calendar)
+    }
     
     /// DateComponents для начала расписания.
     /// Для одноразовых расписаний содержит полную дату (year/month/day/hour/minute).
@@ -205,6 +228,13 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         return date >= endDate
     }
 
+    var hasValidDeadline: Bool {
+        if repeats || !isEnabled { return true }
+        guard let end = oneTimeEndDate else { return false }
+        guard let start = oneTimeStartDate else { return true }
+        return start < end
+    }
+
     /// Вычисляет DateComponents для DeviceActivitySchedule (полные компоненты даты для repeats == false).
     func scheduledDateComponents(
         at referenceDate: Date = Date(),
@@ -217,26 +247,11 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
             )
         }
 
-        let resolvedWindow: (start: Date, end: Date)?
-        if let existingEnd = oneTimeEndDate,
-           existingEnd > referenceDate,
-           let existingWindow = oneTimeWindow(forEndDate: existingEnd, calendar: calendar) {
-            resolvedWindow = existingWindow
-        } else {
-            resolvedWindow = Self.computeOneTimeWindow(
-                startHour: startHour,
-                startMinute: startMinute,
-                endHour: endHour,
-                endMinute: endMinute,
-                relativeTo: referenceDate,
-                calendar: calendar
-            )
-        }
-
-        if let window = resolvedWindow {
+        // Never roll a previously fixed deadline into the next day.
+        if let window = oneTimeWindow(forEndDate: effectiveOneTimeEndDate, calendar: calendar) {
             return (
-                calendar.dateComponents([.year, .month, .day, .hour, .minute], from: window.start),
-                calendar.dateComponents([.year, .month, .day, .hour, .minute], from: window.end)
+                calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute], from: window.start),
+                calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute], from: window.end)
             )
         }
 
@@ -247,17 +262,16 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
     }
 
     /// Проверяет, активно ли расписание в указанный момент времени.
-    func isCurrentlyActive(at date: Date = Date()) -> Bool {
-        guard isEnabled, !isExpiredOneTime(at: date) else { return false }
+    func isCurrentlyActive(at date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard isEnabled, isValidInterval, !isExpiredOneTime(at: date) else { return false }
 
         if !repeats {
-            guard let window = oneTimeWindow(forEndDate: effectiveOneTimeEndDate) else {
+            guard let window = oneTimeWindow(forEndDate: effectiveOneTimeEndDate, calendar: calendar) else {
                 return false
             }
             return date >= window.start && date < window.end
         }
 
-        let calendar = Calendar.current
         let currentHour = calendar.component(.hour, from: date)
         let currentMinute = calendar.component(.minute, from: date)
         let currentTotal = currentHour * 60 + currentMinute
@@ -348,6 +362,10 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         calendar: Calendar = .current
     ) -> (start: Date, end: Date)? {
         guard let endDate else { return nil }
+        if let start = oneTimeStartDate {
+            guard start < endDate else { return nil }
+            return (start, endDate)
+        }
         let startTotal = startHour * 60 + startMinute
         let endTotal = endHour * 60 + endMinute
         let endDayMidnight = calendar.startOfDay(for: endDate)

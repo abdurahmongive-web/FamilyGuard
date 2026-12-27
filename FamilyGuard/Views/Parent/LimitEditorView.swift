@@ -290,11 +290,12 @@ struct LimitEditorView: View {
         }
         AppGroupStorage.shared.saveLimits(updatedLimits)
         
-        if let existing = existingLimit, existing.isEnabled {
-            deviceActivityService.stopDailyLimitMonitoring(for: existing)
-        }
-        
-        if savedLimit.isEnabled {
+        let unchanged = existingLimit.map {
+            $0.isEnabled && $0.minutesPerDay == savedLimit.minutesPerDay && $0.selection == savedLimit.selection
+        } == true
+        deviceActivityService.refreshActiveMonitorings()
+        let running = deviceActivityService.activeMonitorings.contains("com.familyguard.limit.\(savedLimit.id.uuidString)")
+        if savedLimit.isEnabled && !(unchanged && running) {
             let started = deviceActivityService.startDailyLimitMonitoring(for: savedLimit)
             if !started {
                 AppGroupStorage.shared.saveLimits(previousLimits)

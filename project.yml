@@ -56,6 +56,10 @@ targets:
     platform: iOS
     sources:
       - path: DeviceActivityMonitorExtension
+      - path: FamilyGuard/Services/RestrictionPolicy.swift
+      - path: FamilyGuard/Models/BlockSchedule.swift
+      - path: FamilyGuard/Models/AppLimit.swift
+      - path: FamilyGuard/Utilities/Constants.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.DeviceActivityMonitorExtension

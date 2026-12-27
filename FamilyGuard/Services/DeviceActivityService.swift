@@ -20,7 +20,7 @@ final class DeviceActivityService: ObservableObject {
     
     // MARK: - Constants
     
-    private let maxSimultaneousActivities = 20
+    private let maxSimultaneousActivities = RestrictionPolicy.monitorCapacity
     
     // MARK: - Properties
     
@@ -206,6 +206,29 @@ final class DeviceActivityService: ObservableObject {
     
     func refreshActiveMonitorings() {
         activeMonitorings = center.activities.map { $0.rawValue }
+    }
+
+    // Restart only missing activities, so a foreground refresh never resets
+    // the accumulated use of another daily limit.
+    func restoreMissingMonitoring() {
+        refreshActiveMonitorings()
+        let storage = AppGroupStorage.shared
+        guard storage.isAppGroupAvailable, FamilyControlsService.shared.isAuthorized,
+              !FamilyLink.shared.blocked else { return }
+        if let child = FamilyLink.shared.archive.entries.first(where: { $0.identity.role == .child }) {
+            guard child.installing == nil, child.receipt.result == .installed,
+                  child.installed == child.receipt.stamp else { return }
+        }
+        ManagedSettingsService.shared.restoreManualBlockIfNeeded()
+        let existing = Set(activeMonitorings)
+        for limit in storage.loadLimits() where limit.isEnabled &&
+            !existing.contains("com.familyguard.limit.\(limit.id.uuidString)") {
+            startDailyLimitMonitoring(for: limit)
+        }
+        for schedule in storage.loadSchedules() where schedule.isEnabled &&
+            !schedule.isExpiredOneTime() && !existing.contains(schedule.activityName.rawValue) {
+            startScheduleMonitoring(for: schedule)
+        }
     }
     
     var hasActiveMonitorings: Bool {

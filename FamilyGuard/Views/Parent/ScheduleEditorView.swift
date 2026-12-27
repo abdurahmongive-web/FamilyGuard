@@ -352,10 +352,6 @@ struct ScheduleEditorView: View {
         }
         AppGroupStorage.shared.saveSchedules(updatedSchedules)
         
-        if let existing = existingSchedule, existing.isEnabled {
-            deviceActivityService.stopScheduleMonitoring(for: existing)
-        }
-        
         if schedule.isEnabled {
             let started = deviceActivityService.startScheduleMonitoring(for: schedule)
             if !started {

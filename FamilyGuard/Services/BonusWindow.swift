@@ -13,4 +13,10 @@ enum BonusWindow {
     static func monitorStart(for end: Date, now: Date) -> Date {
         min(now, end.addingTimeInterval(-16 * 60))
     }
+
+    // DeviceActivity takes whole seconds. Rounding down could fire the only
+    // background callback before the actual deadline.
+    static func monitorEnd(for end: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: end.timeIntervalSinceReferenceDate.rounded(.up))
+    }
 }

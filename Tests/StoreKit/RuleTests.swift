@@ -47,4 +47,121 @@ final class RuleTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(late.timeIntervalSince(BonusWindow.monitorStart(for: late, now: now)), 900)
         XCTAssertEqual(BonusWindow.monitorStart(for: end, now: now), now)
     }
+
+    private func withRules(_ test: (UserDefaults, Calendar, Date) throws -> Void) throws {
+        let name = "FamilyGuard.RuleChecks." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 10, hour: 22)))
+        try test(defaults, calendar, date)
+    }
+
+    func testOverlappingSchedulesAndBedtimeSkip() throws {
+        try withRules { store, cal, now in
+            func policy(_ minutes: Int) -> RestrictionPolicy {
+                RestrictionPolicy(store, now: now.addingTimeInterval(Double(minutes * 60)), calendar: cal)
+            }
+            let a = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())
+            let b = BlockSchedule(name: "Sleep", startHour: 23, startMinute: 0, endHour: 8, endMinute: 0,
+                                  selection: FamilyActivitySelection())
+            let study = BlockSchedule(name: "Study", startHour: 21, startMinute: 0, endHour: 23, endMinute: 30,
+                                      selection: FamilyActivitySelection())
+            let rules = [a, b, study]
+            XCTAssertEqual(policy(60).activeSchedules(rules), rules)
+            XCTAssertEqual(policy(90).activeSchedules(rules), [a, b])
+            XCTAssertEqual(policy(540).activeSchedules(rules), [b])
+            policy(0).setBedtimeSkip(true, schedules: rules)
+            XCTAssertEqual(policy(60).activeSchedules(rules), [study])
+            XCTAssertTrue(policy(540).activeSchedules(rules).isEmpty)
+            XCTAssertFalse(policy(600).bedtimeSuspended)
+            XCTAssertEqual(policy(1440).activeSchedules(rules), [a, study])
+        }
+    }
+
+    func testBonusExpiryLeavesOtherLayersAndLaterBonusIntact() throws {
+        try withRules { store, cal, now in
+            let limit = AppLimit(name: "A", minutesPerDay: 10, selection: FamilyActivitySelection())
+            let night = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())
+            let end = now.addingTimeInterval(300.25)
+            let extended = end.addingTimeInterval(30)
+            store.set(true, forKey: StorageKeys.isBlockNowActive)
+            store.set(end, forKey: StorageKeys.bonusTimeExpiration)
+            let start = RestrictionPolicy(store, now: now, calendar: cal)
+            XCTAssertTrue(start.dailyRules([limit], threshold: limit.id.uuidString).isEmpty)
+            XCTAssertEqual(start.reached, [limit.id.uuidString])
+            store.set(extended, forKey: StorageKeys.bonusTimeExpiration)
+            let stale = RestrictionPolicy(store, now: end, calendar: cal)
+            XCTAssertTrue(stale.dailyRules([limit]).isEmpty)
+            XCTAssertEqual(stale.activeSchedules([night]), [night])
+            XCTAssertEqual(BonusWindow.monitorEnd(for: extended), now.addingTimeInterval(331))
+            let expired = RestrictionPolicy(store, now: extended, calendar: cal)
+            XCTAssertEqual(expired.dailyRules([limit]), [limit])
+            XCTAssertEqual(expired.activeSchedules([night]), [night])
+            XCTAssertTrue(store.bool(forKey: StorageKeys.isBlockNowActive))
+        }
+    }
+
+    func testMidnightAndDelayedLimitEnd() throws {
+        try withRules { store, cal, now in
+            let today = RestrictionPolicy(store, now: now, calendar: cal)
+            let a = AppLimit(name: "A", minutesPerDay: 30, selection: FamilyActivitySelection())
+            let b = AppLimit(name: "B", minutesPerDay: 20, selection: FamilyActivitySelection())
+            XCTAssertEqual(today.dailyRules([a, b], threshold: a.id.uuidString), [a])
+            let last = RestrictionPolicy(store, now: now.addingTimeInterval(7199), calendar: cal)
+            XCTAssertEqual(last.dailyRules([a, b]), [a])
+            store.set(true, forKey: StorageKeys.isDailyLimitSuspendedToday)
+            today.stamp(StorageKeys.dailyLimitSuspendedDate, active: true)
+            XCTAssertTrue(last.dailyRules([a, b]).isEmpty)
+            let tomorrow = RestrictionPolicy(store, now: now.addingTimeInterval(7200), calendar: cal)
+            XCTAssertFalse(tomorrow.dailySuspended)
+            XCTAssertEqual(tomorrow.dailyRules([a, b], threshold: b.id.uuidString), [b])
+            XCTAssertEqual(tomorrow.dailyRules([a, b]), [b])
+        }
+    }
+
+    func testProfileRuleReplacementAndStaleThreshold() throws {
+        try withRules { store, cal, now in
+            let policy = RestrictionPolicy(store, now: now, calendar: cal)
+            var a = AppLimit(name: "A", minutesPerDay: 30, selection: FamilyActivitySelection())
+            let b = AppLimit(name: "B", minutesPerDay: 30, selection: FamilyActivitySelection())
+            policy.saveReached([a.id.uuidString, b.id.uuidString])
+            a.isEnabled = false
+            XCTAssertEqual(policy.dailyRules([a, b], threshold: a.id.uuidString, prune: true), [b])
+            XCTAssertEqual(policy.dailyRules([b], threshold: UUID().uuidString), [b])
+            XCTAssertEqual(policy.reached, [b.id.uuidString])
+            let current = Set((0..<19).map { "com.familyguard.limit.\($0)" } + ["other"])
+            let requested = Set((10..<29).map { "com.familyguard.limit.\($0)" })
+            let retire = RestrictionPolicy.retireBeforeInstalling(active: current, requested: requested)
+            XCTAssertEqual(retire.count, 10)
+            XCTAssertTrue(requested.isDisjoint(with: retire))
+            XCTAssertFalse(retire.contains("other"))
+            XCTAssertEqual(current.subtracting(retire).union(requested).count, 20)
+        }
+    }
+
+    func testTimeZoneAndFixedOneOffAfterRestart() throws {
+        try withRules { store, cal, now in
+            var east = cal
+            east.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 5 * 3600))
+            let before = RestrictionPolicy(store, now: now, calendar: cal)
+            before.saveReached(["test"])
+            let after = RestrictionPolicy(store, now: now, calendar: east)
+            XCTAssertTrue(after.reached.isEmpty)
+            var once = BlockSchedule(name: "Once", startHour: 22, startMinute: 0, endHour: 23, endMinute: 0,
+                                     selection: FamilyActivitySelection(), repeats: false, createdAt: now)
+            once.setOneTimeWindow(at: now, calendar: cal)
+            let bytes = try PropertyListEncoder().encode(once)
+            let saved = try PropertyListDecoder().decode(BlockSchedule.self, from: bytes)
+            XCTAssertTrue(saved.isCurrentlyActive(at: now, calendar: east))
+            XCTAssertFalse(saved.isCurrentlyActive(at: now.addingTimeInterval(3600), calendar: east))
+            let components = saved.scheduledDateComponents(at: now.addingTimeInterval(7200), calendar: east)
+            XCTAssertEqual(east.date(from: components.end), now.addingTimeInterval(3600))
+            var daily = saved
+            daily.repeats = true
+            XCTAssertFalse(daily.isCurrentlyActive(at: now, calendar: east))
+            XCTAssertTrue(daily.isCurrentlyActive(at: now, calendar: cal))
+        }
+    }
 }

@@ -100,13 +100,19 @@ struct FamilyGuardApp: App {
                     Task { await FamilyLink.shared.authorizationChanged(status) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    managedSettingsService.refreshFromStorage()
+                    deviceActivityService.restoreMissingMonitoring()
                     subscriptionService.refreshStatus()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+                    managedSettingsService.refreshFromStorage()
+                    deviceActivityService.restoreMissingMonitoring()
                 }
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
                         Task { await FamilyLink.shared.refresh() }
                         managedSettingsService.refreshFromStorage()
-                        deviceActivityService.refreshActiveMonitorings()
+                        deviceActivityService.restoreMissingMonitoring()
                         parentalSettingsService.refreshFromStorage()
                         childProfileService.refreshFromStorage()
                         subscriptionService.refreshStatus()

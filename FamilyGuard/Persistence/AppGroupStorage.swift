@@ -86,6 +86,18 @@ final class AppGroupStorage {
     
     func setBlockNowActive(_ isActive: Bool) {
         sharedDefaults.set(isActive, forKey: StorageKeys.isBlockNowActive)
+        if !isActive { sharedDefaults.removeObject(forKey: StorageKeys.blockNowSelection) }
+    }
+
+    func saveBlockSelection(_ selection: FamilyActivitySelection) -> Bool {
+        guard let data = try? PropertyListEncoder().encode(selection) else { return false }
+        sharedDefaults.set(data, forKey: StorageKeys.blockNowSelection)
+        return loadBlockSelection() == selection
+    }
+
+    func loadBlockSelection() -> FamilyActivitySelection? {
+        guard let data = sharedDefaults.data(forKey: StorageKeys.blockNowSelection) else { return nil }
+        return try? PropertyListDecoder().decode(FamilyActivitySelection.self, from: data)
     }
     
     func isBlockNowActive() -> Bool {
@@ -102,28 +114,14 @@ final class AppGroupStorage {
     
     // MARK: - Bedtime Tonight Suspension (Отключение сна на сегодня)
     
+    var restrictionPolicy: RestrictionPolicy { RestrictionPolicy(sharedDefaults) }
+
     func setBedtimeSuspendedTonight(_ suspended: Bool) {
-        sharedDefaults.set(suspended, forKey: StorageKeys.isBedtimeSuspendedTonight)
-        if suspended {
-            sharedDefaults.set(Date(), forKey: StorageKeys.bedtimeSuspendedDate)
-        } else {
-            sharedDefaults.removeObject(forKey: StorageKeys.bedtimeSuspendedDate)
-        }
+        restrictionPolicy.setBedtimeSkip(suspended, schedules: loadSchedules())
     }
-    
-    func isBedtimeSuspendedTonight() -> Bool {
-        guard sharedDefaults.bool(forKey: StorageKeys.isBedtimeSuspendedTonight) else {
-            return false
-        }
-        // Автоматический сброс через 14 часов, чтобы пропуск не остался навсегда при отсутствии extension/перезагрузке
-        if let suspendedAt = sharedDefaults.object(forKey: StorageKeys.bedtimeSuspendedDate) as? Date,
-           Date().timeIntervalSince(suspendedAt) > 14 * 3600 {
-            setBedtimeSuspendedTonight(false)
-            return false
-        }
-        return true
-    }
-    
+
+    func isBedtimeSuspendedTonight() -> Bool { restrictionPolicy.bedtimeSuspended }
+
     // MARK: - Bonus Extra Time & Daily Limit State
     
     func setBonusTimeExpiration(_ date: Date?) {
@@ -139,47 +137,19 @@ final class AppGroupStorage {
     }
     
     func setDailyLimitSuspendedToday(_ suspended: Bool) {
+        restrictionPolicy.stamp(StorageKeys.dailyLimitSuspendedDate, active: suspended)
         sharedDefaults.set(suspended, forKey: StorageKeys.isDailyLimitSuspendedToday)
-        if suspended {
-            sharedDefaults.set(Date(), forKey: StorageKeys.dailyLimitSuspendedDate)
-        } else {
-            sharedDefaults.removeObject(forKey: StorageKeys.dailyLimitSuspendedDate)
-        }
     }
-    
-    func isDailyLimitSuspendedToday() -> Bool {
-        guard sharedDefaults.bool(forKey: StorageKeys.isDailyLimitSuspendedToday) else {
-            return false
-        }
-        guard let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitSuspendedDate) as? Date,
-              Calendar.current.isDateInToday(date) else {
-            setDailyLimitSuspendedToday(false)
-            return false
-        }
-        return true
-    }
-    
+
+    func isDailyLimitSuspendedToday() -> Bool { restrictionPolicy.dailySuspended }
+
     func setDailyLimitReachedToday(_ reached: Bool) {
+        restrictionPolicy.stamp(StorageKeys.dailyLimitReachedDate, active: reached)
         sharedDefaults.set(reached, forKey: StorageKeys.isDailyLimitReachedToday)
-        if reached {
-            sharedDefaults.set(Date(), forKey: StorageKeys.dailyLimitReachedDate)
-        } else {
-            sharedDefaults.removeObject(forKey: StorageKeys.dailyLimitReachedDate)
-        }
     }
-    
-    func isDailyLimitReachedToday() -> Bool {
-        guard sharedDefaults.bool(forKey: StorageKeys.isDailyLimitReachedToday) else {
-            return false
-        }
-        guard let date = sharedDefaults.object(forKey: StorageKeys.dailyLimitReachedDate) as? Date,
-              Calendar.current.isDateInToday(date) else {
-            setDailyLimitReachedToday(false)
-            return false
-        }
-        return true
-    }
-    
+
+    func isDailyLimitReachedToday() -> Bool { !restrictionPolicy.reached.isEmpty }
+
     // MARK: - Active Schedule & Limit Tracking
     
     func loadActiveScheduleIDs() -> Set<String> {
@@ -191,26 +161,10 @@ final class AppGroupStorage {
         sharedDefaults.set(Array(ids), forKey: StorageKeys.activeScheduleIDs)
     }
     
-    func loadReachedLimitIDs() -> Set<String> {
-        let array = sharedDefaults.stringArray(forKey: StorageKeys.reachedLimitIDs) ?? []
-        guard !array.isEmpty else { return [] }
-        guard let date = sharedDefaults.object(forKey: StorageKeys.reachedLimitIDsDate) as? Date,
-              Calendar.current.isDateInToday(date) else {
-            saveReachedLimitIDs([])
-            return []
-        }
-        return Set(array)
-    }
-    
-    func saveReachedLimitIDs(_ ids: Set<String>) {
-        sharedDefaults.set(Array(ids), forKey: StorageKeys.reachedLimitIDs)
-        if ids.isEmpty {
-            sharedDefaults.removeObject(forKey: StorageKeys.reachedLimitIDsDate)
-        } else {
-            sharedDefaults.set(Date(), forKey: StorageKeys.reachedLimitIDsDate)
-        }
-    }
-    
+    func loadReachedLimitIDs() -> Set<String> { restrictionPolicy.reached }
+
+    func saveReachedLimitIDs(_ ids: Set<String>) { restrictionPolicy.saveReached(ids) }
+
     // MARK: - Chores & Habit Streak
     
     func saveChoresData(_ data: Data) {

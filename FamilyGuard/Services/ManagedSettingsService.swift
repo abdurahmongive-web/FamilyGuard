@@ -71,14 +71,14 @@ public final class ManagedSettingsService: ObservableObject {
         
         let remainingSeconds = expiration.timeIntervalSinceNow
         if remainingSeconds <= 0 {
-            reapplyLimitAfterBonus()
+            reapplyLimitAfterBonus(expected: expiration)
         } else {
             let remainingMins = max(1, Int(ceil(remainingSeconds / 60.0)))
             bonusTimeRemainingMinutes = remainingMins
             scheduleBonusExpirationTask(until: expiration)
             if !DeviceActivityCenter().activities.contains(.bonusExpiration) {
                 do { try scheduleBonusExpiration(until: expiration) }
-                catch { reapplyLimitAfterBonus() }
+                catch { reapplyLimitAfterBonus(expected: expiration) }
             }
         }
     }
@@ -90,7 +90,7 @@ public final class ManagedSettingsService: ObservableObject {
                 guard let self else { return }
                 let remaining = expireDate.timeIntervalSinceNow
                 if remaining <= 0 {
-                    self.reapplyLimitAfterBonus()
+                    self.reapplyLimitAfterBonus(expected: expireDate)
                     return
                 }
                 self.bonusTimeRemainingMinutes = max(1, Int(ceil(remaining / 60.0)))
@@ -106,9 +106,9 @@ public final class ManagedSettingsService: ObservableObject {
               AuthorizationCenter.shared.authorizationStatus == .approved else { throw LinkFailure.authorization }
         let calendar = Calendar.current
         let start = BonusWindow.monitorStart(for: end, now: Date())
-        let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        let fields: Set<Calendar.Component> = [.timeZone, .year, .month, .day, .hour, .minute, .second]
         let schedule = DeviceActivitySchedule(intervalStart: calendar.dateComponents(fields, from: start),
-                                              intervalEnd: calendar.dateComponents(fields, from: end),
+                                              intervalEnd: calendar.dateComponents(fields, from: BonusWindow.monitorEnd(for: end)),
                                               repeats: false)
         try DeviceActivityCenter().startMonitoring(.bonusExpiration, during: schedule)
     }
@@ -124,6 +124,7 @@ public final class ManagedSettingsService: ObservableObject {
             return false
         }
         
+        guard AppGroupStorage.shared.saveBlockSelection(selection) else { return false }
         applySelection(selection, to: blockNowStore)
         isBlockNowActive = true
         AppGroupStorage.shared.setBlockNowActive(true)
@@ -134,6 +135,15 @@ public final class ManagedSettingsService: ObservableObject {
         blockNowStore.clearAllSettings()
         isBlockNowActive = false
         AppGroupStorage.shared.setBlockNowActive(false)
+    }
+
+    // The ordinary picker and the manual block can have different selections.
+    func restoreManualBlockIfNeeded() {
+        let storage = AppGroupStorage.shared
+        guard storage.isAppGroupAvailable, storage.isBlockNowActive(),
+              AuthorizationCenter.shared.authorizationStatus == .approved,
+              let selection = storage.loadBlockSelection(), hasAnySelection(selection) else { return }
+        applySelection(selection, to: blockNowStore)
     }
     
     // MARK: - Bonus Time (+15м, +30м, +1ч, +2ч, +3ч)
@@ -180,35 +190,23 @@ public final class ManagedSettingsService: ObservableObject {
         print("🔓 [ManagedSettingsService] Дневной лимит полностью снят на сегодня!")
     }
     
-    private func reapplyLimitAfterBonus() {
+    private func reapplyLimitAfterBonus(expected: Date) {
+        let storage = AppGroupStorage.shared
+        guard storage.getBonusTimeExpiration() == expected else {
+            syncBonusTimeState()
+            syncDailyLimitStoreAfterRuleChange()
+            return
+        }
         bonusTimerTask?.cancel()
         bonusTimerTask = nil
-        if AppGroupStorage.shared.isAppGroupAvailable {
+        if storage.isAppGroupAvailable {
             DeviceActivityCenter().stopMonitoring([.bonusExpiration])
         }
-        
-        let suspendedToday = AppGroupStorage.shared.isDailyLimitSuspendedToday()
-        let reachedToday = AppGroupStorage.shared.isDailyLimitReachedToday()
-        let reachedIDs = AppGroupStorage.shared.loadReachedLimitIDs()
-        self.isDailyLimitSuspendedToday = suspendedToday
-        self.isDailyLimitReachedToday = reachedToday || !reachedIDs.isEmpty
-        
-        // Возвращаем щит только если лимит реально был исчерпан сегодня и не снят на весь день
-        if !suspendedToday && (reachedToday || !reachedIDs.isEmpty) {
-            let limits = AppGroupStorage.shared.loadLimits()
-            let reachedLimits = limits.filter { $0.isEnabled && reachedIDs.contains($0.id.uuidString) }
-            
-            if !reachedLimits.isEmpty {
-                let merged = mergeSelections(reachedLimits.map { $0.selection })
-                applyDailyLimitShield(selection: merged)
-            }
-        }
-        
+        storage.setBonusTimeExpiration(nil)
         bonusTimeRemainingMinutes = 0
-        AppGroupStorage.shared.setBonusTimeExpiration(nil)
-        print("⏰ [ManagedSettingsService] Бонусное время истекло.")
+        syncDailyLimitStoreAfterRuleChange()
     }
-    
+
     // MARK: - Skip Bedtime Tonight (Отключение сна на эту ночь)
     
     /// Переключает ночной режим на сегодняшнюю ночь
@@ -217,44 +215,10 @@ public final class ManagedSettingsService: ObservableObject {
     }
     
     public func setBedtimeSuspendedTonight(_ suspend: Bool) {
-        isBedtimeSuspendedTonight = suspend
         AppGroupStorage.shared.setBedtimeSuspendedTonight(suspend)
-        
-        let now = Date()
-        let schedules = loadAndDisableExpiredSchedules(at: now)
-        
-        if suspend {
-            // Снимаем только ночные расписания; дневные активные расписания сохраняем
-            let remainingActive = schedules.filter { schedule in
-                schedule.isEnabled &&
-                !schedule.isBedtime &&
-                schedule.isCurrentlyActive(at: now)
-            }
-            AppGroupStorage.shared.saveActiveScheduleIDs(Set(remainingActive.map { $0.id.uuidString }))
-            if remainingActive.isEmpty {
-                scheduleStore.clearAllSettings()
-            } else {
-                let merged = mergeSelections(remainingActive.map { $0.selection })
-                applySelection(merged, to: scheduleStore)
-            }
-            print("🌙 [ManagedSettingsService] Ночной режим ОТКЛЮЧЁН на эту ночь. Ребёнок может играть!")
-        } else {
-            // Восстанавливаем щит только если расписание активно прямо сейчас
-            let activeNow = schedules.filter { schedule in
-                schedule.isEnabled &&
-                schedule.isCurrentlyActive(at: now)
-            }
-            AppGroupStorage.shared.saveActiveScheduleIDs(Set(activeNow.map { $0.id.uuidString }))
-            if activeNow.isEmpty {
-                scheduleStore.clearAllSettings()
-            } else {
-                let merged = mergeSelections(activeNow.map { $0.selection })
-                applySelection(merged, to: scheduleStore)
-            }
-            print("🌙 [ManagedSettingsService] Ночной режим ВОССТАНОВЛЕН на эту ночь.")
-        }
+        syncScheduleStoreAfterRuleChange()
     }
-    
+
     /// Сбрасывает статус достижения для конкретного лимита (например, при увеличении минут)
     public func clearReachedStatus(for limitID: UUID) {
         var reached = AppGroupStorage.shared.loadReachedLimitIDs()
@@ -268,48 +232,23 @@ public final class ManagedSettingsService: ObservableObject {
 
     /// Синхронизирует dailyLimitStore после изменения, отключения или удаления лимита
     public func syncDailyLimitStoreAfterRuleChange() {
-        let limits = AppGroupStorage.shared.loadLimits()
-        let validEnabledIDs = Set(limits.filter { $0.isEnabled }.map { $0.id.uuidString })
-        let filteredReached = AppGroupStorage.shared.loadReachedLimitIDs().intersection(validEnabledIDs)
-        AppGroupStorage.shared.saveReachedLimitIDs(filteredReached)
-        
-        let suspendedToday = AppGroupStorage.shared.isDailyLimitSuspendedToday()
-        self.isDailyLimitSuspendedToday = suspendedToday
-        
-        if filteredReached.isEmpty {
-            AppGroupStorage.shared.setDailyLimitReachedToday(false)
-            self.isDailyLimitReachedToday = false
-            dailyLimitStore.clearAllSettings()
-            return
-        }
-        
-        self.isDailyLimitReachedToday = AppGroupStorage.shared.isDailyLimitReachedToday() || !filteredReached.isEmpty
-        
-        let bonusActive = AppGroupStorage.shared.getBonusTimeExpiration().map { $0 > Date() } ?? false
-        guard !suspendedToday && !bonusActive else {
-            dailyLimitStore.clearAllSettings()
-            return
-        }
-        
-        let reachedLimits = limits.filter { $0.isEnabled && filteredReached.contains($0.id.uuidString) }
-        if reachedLimits.isEmpty {
+        let storage = AppGroupStorage.shared
+        let policy = storage.restrictionPolicy
+        let enforced = policy.dailyRules(storage.loadLimits(), prune: true)
+        isDailyLimitSuspendedToday = policy.dailySuspended
+        isDailyLimitReachedToday = !policy.reached.isEmpty
+        if enforced.isEmpty {
             dailyLimitStore.clearAllSettings()
         } else {
-            applyDailyLimitShield(selection: mergeSelections(reachedLimits.map { $0.selection }))
+            applyDailyLimitShield(selection: mergeSelections(enforced.map(\.selection)))
         }
     }
-    
-    /// Синхронизирует scheduleStore после изменения, отключения или удаления расписания
+
     public func syncScheduleStoreAfterRuleChange() {
-        let now = Date()
-        let schedules = loadAndDisableExpiredSchedules(at: now)
-        let suspendBedtime = AppGroupStorage.shared.isBedtimeSuspendedTonight()
-        self.isBedtimeSuspendedTonight = suspendBedtime
-        let activeNow = schedules.filter { schedule in
-            schedule.isEnabled &&
-            schedule.isCurrentlyActive(at: now) &&
-            !(schedule.isBedtime && suspendBedtime)
-        }
+        let policy = AppGroupStorage.shared.restrictionPolicy
+        let schedules = loadAndDisableExpiredSchedules(at: policy.now)
+        isBedtimeSuspendedTonight = policy.bedtimeSuspended
+        let activeNow = policy.activeSchedules(schedules)
         AppGroupStorage.shared.saveActiveScheduleIDs(Set(activeNow.map { $0.id.uuidString }))
         
         if activeNow.isEmpty {
