@@ -108,11 +108,15 @@ struct RemoteRules: Codable {
         for rule in changedLimits where oldLimits.contains(where: { $0.id == rule.id && $0.minutesPerDay < rule.minutesPerDay }) {
             settings.clearReachedStatus(for: rule.id)
         }
+        // Local day/night exceptions must not silently override a guardian's policy.
+        storage.setDailyLimitSuspendedToday(false)
+        storage.setBedtimeSuspendedTonight(false)
         storage.setBonusTimeExpiration(activeBonus)
         if let block {
             guard settings.blockNow(selection: block) else { throw LinkFailure.authorization }
         } else { settings.unblock() }
-        guard storage.isBlockNowActive() == (block != nil),
+        guard !storage.isDailyLimitSuspendedToday(), !storage.isBedtimeSuspendedTonight(),
+              storage.isBlockNowActive() == (block != nil),
               storage.getBonusTimeExpiration() == activeBonus else { throw LinkFailure.storage }
         settings.refreshFromStorage()
     }

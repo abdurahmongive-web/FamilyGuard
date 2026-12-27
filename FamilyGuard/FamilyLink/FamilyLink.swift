@@ -54,6 +54,7 @@ final class FamilyLink: ObservableObject {
     }
 
     func assign(pair: UUID, to profileID: UUID) throws {
+        guard GuardianActions.current != nil else { throw LinkFailure.authorization }
         guard let old = archive.entries.first(where: { $0.identity.pair == pair }),
               devices[old.profileID]?.working != true, canDeleteProfile(profileID)
         else { throw LinkFailure.conflict }
@@ -195,6 +196,7 @@ final class DeviceLink: ObservableObject, Identifiable {
     }
 
     func invite(email: String) async {
+        guard let session = GuardianActions.current else { failure = .authorization; return }
         guard state == nil, let profileID, ChildProfileService.shared.profiles.contains(where: { $0.id == profileID })
         else { return }
         guard !family.inviting else { failure = .conflict; return }
@@ -209,6 +211,7 @@ final class DeviceLink: ObservableObject, Identifiable {
             guard family.archive.entries.allSatisfy({ $0.identity.account == owner }) else { throw LinkFailure.account }
             guard !family.archive.entries.contains(where: { $0.identity.peer == peer }) else { throw LinkFailure.duplicatePeer }
             _ = try family.archive.replacing(nil, with: value)
+            guard session == GuardianActions.current else { throw LinkFailure.authorization }
             value.invitation = try await cloud.offer(link)
             try save(value)
         }
@@ -233,9 +236,11 @@ final class DeviceLink: ObservableObject, Identifiable {
     }
 
     func confirm(code: String, pair: UUID) async {
+        guard let session = GuardianActions.current else { failure = .authorization; return }
         guard var value = state, value.identity.pair == pair, !value.connected else { return }
         await perform(.parent) { cloud in
             let link = value.identity
+            guard session == GuardianActions.current else { throw LinkFailure.authorization }
             let accepted = try await cloud.accept(code, role: .parent, peer: link.peer, pair: link.pair)
             guard link.account == accepted.account else { throw LinkFailure.account }
             value.connected = true
@@ -246,6 +251,7 @@ final class DeviceLink: ObservableObject, Identifiable {
     }
 
     func publish(_ rules: RemoteRules, from displayed: LinkState, disconnect: Bool = false, answer: Bool = false) async {
+        guard GuardianActions.current != nil else { failure = .authorization; return }
         guard !working, family.current(self), var value = state, value.connected,
               value.identity.role == .parent, value.lastSent?.disconnect != true,
               AppGroupStorage.shared.loadUserRole() == UserRole.parent.rawValue else { return }
@@ -263,6 +269,10 @@ final class DeviceLink: ObservableObject, Identifiable {
     // write before attempting any network operation.
     @discardableResult
     func changeQuest(_ action: QuestAction, from displayed: LinkState) async -> Bool {
+        if state?.identity.role == .parent && GuardianActions.current == nil {
+            failure = .authorization
+            return false
+        }
         guard !working, family.current(self), var value = state,
               AppGroupStorage.shared.loadUserRole() == value.identity.role.rawValue else { return false }
         do {
@@ -325,15 +335,8 @@ final class DeviceLink: ObservableObject, Identifiable {
 
     func refresh(automaticRetry: Bool = false) async {
         guard family.current(self), let link = state?.identity else { return }
-        if working {
-            await withCheckedContinuation { waitingForRefresh.append($0) }
-            return
-        }
-        guard link.role == .child || state?.connected == true else { return }
-        if !automaticRetry {
-            cancelRetry()
-        }
-        // Save a revocation even if the account check or network read fails.
+        // A revocation must survive termination even while a previous cloud
+        // read or write is suspended. Older callbacks cannot clear this reply.
         if link.role == .child, permissionLossPending || AuthorizationCenter.shared.authorizationStatus == .denied,
            var value = state {
             do {
@@ -345,6 +348,12 @@ final class DeviceLink: ObservableObject, Identifiable {
                 permissionLossPending = false
             } catch { failure = (error as? LinkFailure) ?? .storage; return }
         }
+        if working {
+            await withCheckedContinuation { waitingForRefresh.append($0) }
+            return
+        }
+        guard link.role == .child || state?.connected == true else { return }
+        if !automaticRetry { cancelRetry() }
         await perform(link.role) { cloud in try await synchronize(cloud) }
     }
 
@@ -373,6 +382,7 @@ final class DeviceLink: ObservableObject, Identifiable {
                 try save(value)
             }
         } else {
+            guard state == value else { return }
             if let data {
                 let message = try JSONDecoder().decode(LinkEnvelope.self, from: data)
                 let authorized = !permissionLossPending && AuthorizationCenter.shared.authorizationStatus == .approved
@@ -387,9 +397,11 @@ final class DeviceLink: ObservableObject, Identifiable {
             if value.dirty {
                 let reply = value.receipt
                 try await cloud.send(link, payload: JSONEncoder().encode(reply)) { data in
+                    guard self.state?.receipt == reply else { return false }
                     let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
                     return try reply.needsWrite(over: current)
                 }
+                guard state == value else { return }
                 value.dirty = false
                 try save(value)
             }
@@ -402,8 +414,10 @@ final class DeviceLink: ObservableObject, Identifiable {
     func finish(pair: UUID) async {
         guard let value = state, value.identity.pair == pair else { return }
         let link = value.identity
+        let session = GuardianActions.current
         await perform(link.role) { cloud in
             if link.role == .parent {
+                guard let session, session == GuardianActions.current else { throw LinkFailure.authorization }
                 guard !value.connected || (value.lastSent?.disconnect == true &&
                       value.receipt.stamp == value.lastSent?.stamp && value.receipt.result == .released)
                 else { throw LinkFailure.conflict }

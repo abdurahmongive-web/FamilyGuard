@@ -135,6 +135,7 @@ struct GuardianAuthGateView<Content: View>: View {
     }
 
     private func lock() {
+        GuardianActions.lock()
         operation?.cancel()
         operation = nil
         context?.invalidate()
@@ -196,7 +197,10 @@ struct GuardianAuthGateView<Content: View>: View {
                 }
                 guard !Task.isCancelled else { return }
                 operation = nil
-                if scenePhase == .active { step = .unlocked } else { lock() }
+                if scenePhase == .active {
+                    GuardianActions.unlock()
+                    step = .unlocked
+                } else { lock() }
             } catch {
                 guard !Task.isCancelled else { return }
                 operation = nil
@@ -247,6 +251,8 @@ struct GuardianAuthGateView<Content: View>: View {
                                                                      state: auth.evaluatedPolicyDomainState)
                 }
                 guard !Task.isCancelled, context === auth else { return }
+                guard scenePhase != .background else { lock(); return }
+                if !owner { GuardianActions.unlock() }
                 step = owner ? .setup : .unlocked
             } catch {
                 guard !Task.isCancelled, context === auth else { return }

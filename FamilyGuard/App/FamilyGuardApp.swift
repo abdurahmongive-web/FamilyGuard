@@ -129,6 +129,11 @@ struct FamilyGuardApp: App {
             
         case .roleSelection:
             RoleSelectionView()
+        case .roleUnavailable:
+            Label(localizationManager.tr("Не удалось проверить роль. Разблокируйте iPhone и снова откройте FamilyGuard.",
+                                         "Could not verify your role. Unlock the iPhone and reopen FamilyGuard."),
+                  systemImage: "lock.shield")
+                .padding()
             
         case .parentAuthorization:
             ParentAuthorizationView()

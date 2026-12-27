@@ -17,6 +17,7 @@ public struct ParentChoreCreatorSheet: View {
     @State private var customMinutesText: String = ""
     @State private var isCustomMinutes: Bool = false
     @State private var selectedChildID: UUID?
+    @State private var saveFailed = false
     
     let minutePresets = [15, 30, 45, 60, 90]
     
@@ -120,20 +121,22 @@ public struct ParentChoreCreatorSheet: View {
                         let finalMinutes = isCustomMinutes ? (parsedCustomMinutes ?? 30) : selectedMinutes
                         let trimmedTitle = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmedTitle.isEmpty {
-                            let targetProfile = childProfileService.profiles.first(where: { $0.id == selectedChildID })
-                                ?? childProfileService.activeProfile
-                            let childName = targetProfile?.name ?? localizationManager.tr("Ребёнок", "Child")
-                            rewardService.createChore(
-                                title: trimmedTitle,
-                                rewardMinutes: finalMinutes,
-                                childName: childName
-                            )
+                            guard let selectedChildID,
+                                  rewardService.createChore(title: trimmedTitle, rewardMinutes: finalMinutes,
+                                                            childID: selectedChildID) else {
+                                saveFailed = true
+                                return
+                            }
                             dismiss()
                         }
                     }
                     .fontWeight(.bold)
                     .disabled(!canCreate)
                 }
+            }
+            .alert(localizationManager.tr("Не удалось сохранить задание. Проверьте профиль и повторите попытку.",
+                                          "Could not save this quest. Check the profile and try again."), isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
             }
             .onAppear {
                 if selectedChildID == nil {

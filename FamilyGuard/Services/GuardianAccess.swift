@@ -83,6 +83,21 @@ struct RoleAccess {
         linkAvailable && linked == nil && (saved == nil || saved == role)
     }
     var canReset: Bool { saved == .parent && canSelect(.parent) }
+    var canLiftLocalRestrictions: Bool { saved == .child && canSelect(.child) }
+}
+
+// Session identifiers exist only in memory. A suspended editor cannot finish
+// a privileged operation under another sign-in.
+struct GuardianSession {
+    private var token: UUID?
+
+    mutating func unlock() { token = UUID() }
+    mutating func lock() { token = nil }
+
+    func activeToken(foreground: Bool, saved: UserRole?, linked: UserRole?) -> UUID? {
+        guard foreground, saved == .parent, linked == nil || linked == .parent else { return nil }
+        return token
+    }
 }
 
 // Serialized, with no suspension between checking the lock, recording an

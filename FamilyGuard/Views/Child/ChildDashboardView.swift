@@ -26,7 +26,7 @@ public struct ChildDashboardView: View {
     
     @MainActor
     private var canShowQuickPasscodeButton: Bool {
-        parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
+        !family.blocked && parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
     }
 
     @MainActor

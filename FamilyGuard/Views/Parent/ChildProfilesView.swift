@@ -72,7 +72,9 @@ public struct ChildProfilesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddSheet) {
             ChildProfileEditorSheet(profileToEdit: nil) { name, age, symbol, color in
+                guard let session = GuardianActions.current else { return false }
                 await subscriptionService.updateCustomerProductStatus()
+                guard !Task.isCancelled, session == GuardianActions.current else { return false }
                 return childProfileService.addProfile(
                     name: name,
                     age: age,
@@ -83,6 +85,7 @@ public struct ChildProfilesView: View {
         }
         .sheet(item: $editingProfile) { profile in
             ChildProfileEditorSheet(profileToEdit: profile) { name, age, symbol, color in
+                guard GuardianActions.current != nil else { return false }
                 var updated = profile
                 updated.name = name
                 updated.age = age
@@ -128,6 +131,7 @@ public struct ChildProfilesView: View {
 
         return HStack(spacing: 14) {
             Button {
+                guard GuardianActions.current != nil else { return }
                 childProfileService.selectActiveProfile(id: profile.id)
             } label: {
                 HStack(spacing: 14) {
@@ -187,6 +191,7 @@ public struct ChildProfilesView: View {
         .padding(.vertical, 4)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
+                guard GuardianActions.current != nil else { return }
                 if !childProfileService.deleteProfile(id: profile.id) {
                     showCannotDeleteAlert = true
                 }
@@ -202,7 +207,7 @@ private struct ChildProfileEditorSheet: View {
     @ObservedObject private var localizationManager = LocalizationManager.shared
 
     let profileToEdit: ChildProfile?
-    let onSave: (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
+    let onSave: @MainActor (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
 
     @State private var saving = false
     @State private var saveFailed = false
@@ -214,7 +219,7 @@ private struct ChildProfileEditorSheet: View {
 
     init(
         profileToEdit: ChildProfile?,
-        onSave: @escaping (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
+        onSave: @escaping @MainActor (String, Int?, String, ChildProfile.ProfileColor) async -> Bool
     ) {
         self.profileToEdit = profileToEdit
         self.onSave = onSave

@@ -54,7 +54,10 @@ public struct ParentRewardsDashboardView: View {
                         .font(.headline)
                         .padding(.horizontal, 16)
                     
-                    if rewardService.chores.isEmpty {
+                    if rewardService.storageError {
+                        Text(localizationManager.tr("Не удалось сохранить или прочитать задания. Снова откройте приложение.",
+                                                    "Could not save or read quests. Reopen the app."))
+                    } else if rewardService.chores.isEmpty {
                         Text(localizationManager.tr("Создайте первое задание для этого iPhone.", "Create your first quest for this iPhone."))
                             .foregroundStyle(.secondary).padding(.horizontal, 16)
                     }
@@ -83,6 +86,7 @@ public struct ParentRewardsDashboardView: View {
 }
 
 private struct ChoreRowView: View {
+    @ObservedObject private var profiles = ChildProfileService.shared
     let chore: ChoreTask
     @ObservedObject var localizationManager: LocalizationManager
     let onApprove: () -> Void
@@ -97,9 +101,20 @@ private struct ChoreRowView: View {
                         .font(.headline)
                         .foregroundColor(.primary)
 
-                    Text(localizationManager.tr("Для: \(chore.assignedChildName)", "For: \(chore.assignedChildName)"))
+                    let recipient = profiles.profiles.first { $0.id == chore.assignedChildID }
+                    let name = recipient?.name ?? chore.assignedChildName
+                    Text(localizationManager.tr("Для: \(name)", "For: \(name)"))
                         .font(.caption2)
                         .foregroundColor(.secondary)
+                    if recipient == nil {
+                        Text(localizationManager.tr("Профиль не определён. Создайте задание заново для нужного ребёнка.",
+                                                     "Profile unavailable. Recreate this quest for the intended child."))
+                            .font(.caption).foregroundStyle(.orange)
+                    } else if chore.status == .waitingApproval && !chore.belongs(to: profiles.activeProfile?.id) {
+                        Text(localizationManager.tr("Для награды выберите этот профиль в разделе «Профили детей».",
+                                                     "Select this profile in Child Profiles to grant the reward."))
+                            .font(.caption)
+                    }
                     
                     Text(localizationManager.tr(
                         "Награда: +\(chore.rewardMinutes) минут экранного времени",
@@ -156,6 +171,8 @@ private struct ChoreRowView: View {
                                 .background(Color.green)
                                 .cornerRadius(10)
                         }
+                        .disabled(!chore.belongs(to: profiles.activeProfile?.id))
+                        .opacity(chore.belongs(to: profiles.activeProfile?.id) ? 1 : 0.45)
                     }
                 case .approved:
                     Text(localizationManager.tr("Выполнено и начислено ✅", "Completed & Rewarded ✅"))

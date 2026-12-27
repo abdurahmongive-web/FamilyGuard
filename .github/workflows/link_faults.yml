@@ -24,6 +24,10 @@ jobs:
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/FamilyQuests/main.swift -o "$RUNNER_TEMP/quest-tests"
           "$RUNNER_TEMP/quest-tests"
+      - name: Check local reward isolation and interrupted approvals
+        run: |
+          swiftc FamilyGuard/Models/ChoreTask.swift FamilyGuard/Services/BonusWindow.swift Tests/LocalRewards/main.swift -o "$RUNNER_TEMP/local-reward-tests"
+          "$RUNNER_TEMP/local-reward-tests"
       - name: Check subscription policy and unchanged monthly plan
         run: |
           swiftc FamilyGuard/Services/SubscriptionAccess.swift Tests/Subscription/main.swift -o "$RUNNER_TEMP/plan-tests"

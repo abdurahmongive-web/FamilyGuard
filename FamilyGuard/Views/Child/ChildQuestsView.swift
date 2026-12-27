@@ -25,6 +25,7 @@ public struct ChildQuestsView: View {
 }
 
 private struct LocalChildQuestsView: View {
+    @ObservedObject private var profiles = ChildProfileService.shared
     @ObservedObject private var rewardService = ChoreRewardService.shared
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
@@ -41,13 +42,17 @@ private struct LocalChildQuestsView: View {
                 }
                 .padding(.horizontal, 16)
 
-                if rewardService.chores.isEmpty {
+                let visible = rewardService.chores.filter { $0.belongs(to: profiles.activeProfile?.id) }
+                if rewardService.storageError {
+                    Text(localizationManager.tr("Не удалось прочитать задания. Откройте приложение снова.",
+                                                "Could not load quests. Reopen the app."))
+                } else if visible.isEmpty {
                     Text(localizationManager.tr("Новых заданий пока нет", "No quests yet"))
                         .foregroundStyle(.secondary)
                 }
                 // Список заданий для выполнения
                 VStack(spacing: 14) {
-                    ForEach(rewardService.chores) { chore in
+                    ForEach(visible) { chore in
                         ChildChoreCard(chore: chore, localizationManager: localizationManager, onMarkDone: {
                             rewardService.markCompletedByChild(choreId: chore.id)
                         })

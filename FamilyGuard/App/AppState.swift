@@ -13,6 +13,18 @@ import SwiftUI
 import UIKit
 
 @MainActor
+enum GuardianActions {
+    private static var session = GuardianSession()
+    static func unlock() { session.unlock() }
+    static func lock() { session.lock() }
+    static var current: UUID? {
+        session.activeToken(foreground: UIApplication.shared.applicationState == .active,
+                            saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
+                            linked: FamilyLink.shared.archive.entries.first?.identity.role)
+    }
+}
+
+@MainActor
 final class AppState: ObservableObject {
     
     // MARK: - Navigation State
@@ -24,6 +36,7 @@ final class AppState: ObservableObject {
         case setupGuide
         /// Выбор роли — Parent или Child
         case roleSelection
+        case roleUnavailable
         /// Авторизация родителя в Apple Screen Time
         case parentAuthorization
         /// Основной экран родителя
@@ -92,9 +105,11 @@ final class AppState: ObservableObject {
     /// Сброс состояния
     func reset(parentPIN: String) async throws {
         guard canResetRole else { throw PINFailure.changed }
+        guard let session = GuardianActions.current else { throw PINFailure.changed }
         try await GuardianAccess.shared.verify(.parent, code: parentPIN)
         try Task.checkCancellation()
-        guard canResetRole else { throw PINFailure.changed }
+        guard canResetRole, GuardianActions.current == session else { throw PINFailure.changed }
+        GuardianActions.lock()
         AppGroupStorage.shared.resetOnboardingAndRole()
         UserDefaults.standard.removeObject(forKey: "guardianRemoteMode")
         userRole = nil
@@ -111,7 +126,13 @@ final class AppState: ObservableObject {
     private func loadSavedState() {
         let storage = AppGroupStorage.shared
         let policy = access
-        guard let role = policy.effective else { return }
+        guard let role = policy.effective else {
+            // An unreadable role on a configured device is not a new install.
+            if storage.hasCompletedOnboarding() || storage.loadUserRole() != nil || !policy.linkAvailable {
+                currentState = .roleUnavailable
+            }
+            return
+        }
         userRole = role
         switch role {
         case .parent:

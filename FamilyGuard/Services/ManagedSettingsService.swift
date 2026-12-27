@@ -145,6 +145,14 @@ public final class ManagedSettingsService: ObservableObject {
         let now = Date()
         guard let end = BonusWindow.extending(storage.getBonusTimeExpiration(), minutes: minutes, now: now)
         else { return false }
+        return grantBonus(until: end)
+    }
+
+    func grantBonus(until end: Date) -> Bool {
+        let storage = AppGroupStorage.shared
+        let now = Date()
+        guard end > now, end.timeIntervalSince(now) <= 86400,
+              end >= (storage.getBonusTimeExpiration() ?? now) else { return false }
         do { try scheduleBonusExpiration(until: end) }
         catch { return false }
 
