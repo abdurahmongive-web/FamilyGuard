@@ -83,6 +83,7 @@ public struct ChildDashboardView: View {
                                        detail: localizationManager.tr("Выполняй задания и получай больше времени",
                                                                       "Complete quests to earn extra time"))
                     }
+                    .accessibilityIdentifier("openChildQuests")
                     .buttonStyle(.plain)
 
                     NavigationLink {

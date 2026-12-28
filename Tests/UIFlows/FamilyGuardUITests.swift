@@ -60,7 +60,7 @@ final class FamilyGuardUITests: XCTestCase {
 
     func testChildQuestNavigation() {
         let app = launch("child")
-        tap(app.buttons["Мои задания"], "child quests")
+        tap(app.buttons["openChildQuests"], "child quests")
         XCTAssertTrue(app.navigationBars["Задания и награды"].waitForExistence(timeout: 10))
         tap(app.navigationBars.buttons.firstMatch, "back to child")
         XCTAssertTrue(app.staticTexts["Моё время"].waitForExistence(timeout: 10))
