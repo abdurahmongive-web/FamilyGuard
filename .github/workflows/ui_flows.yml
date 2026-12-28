@@ -1,0 +1,40 @@
+name: FamilyGuard interactive UI flows
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/familyguard-link-faults
+    paths:
+      - .github/workflows/ui_flows.yml
+      - Tests/UIFlows/**
+      - FamilyGuard/App/FamilyGuardApp.swift
+      - FamilyGuard/Views/**
+      - FamilyGuard/FamilyLink/FamilyLinkView.swift
+      - project.yml
+jobs:
+  ui:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned XcodeGen
+        run: |
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  '"$RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build and run interactive UI tests
+        run: |
+          xcodegen generate
+          PHONE=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); print(next(x["udid"] for items in d["devices"].values() for x in items if x.get("isAvailable") and "iPhone" in x["name"]))')
+          xcodebuild test -project FamilyGuard.xcodeproj -scheme FamilyGuard -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/FamilyGuardUI" -resultBundlePath "$RUNNER_TEMP/UIFlows.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/ui.log" 2>&1 || {
+            tail -n 100 "$RUNNER_TEMP/ui.log"
+            exit 1
+          }
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/UIFlows.xcresult" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "UI tests passed,", r["failedTests"], "failed"); assert r["passedTests"] >= 4 and r["failedTests"] == 0'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: familyguard-ui-result
+          path: ${{ runner.temp }}/UIFlows.xcresult
+          if-no-files-found: ignore

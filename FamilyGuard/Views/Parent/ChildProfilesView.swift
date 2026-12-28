@@ -66,6 +66,7 @@ public struct ChildProfilesView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .accessibilityIdentifier("addChildProfile")
             }
         }
         .navigationTitle(localizationManager.tr("Профили детей", "Child Profiles"))

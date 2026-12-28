@@ -17,6 +17,7 @@ struct GuardianHome: View {
                 .tabItem {
                     Label(language.tr("Этот iPhone", "This iPhone"), systemImage: "iphone")
                 }
+            .accessibilityIdentifier("parentLocalTab")
                 .tag(Destination.local)
 
             NavigationStack {
@@ -25,6 +26,7 @@ struct GuardianHome: View {
             .tabItem {
                 Label(language.tr("iPhone ребёнка", "Child’s iPhone"), systemImage: "link")
             }
+            .accessibilityIdentifier("parentDevicesTab")
             .tag(Destination.child)
 
             NavigationStack {
@@ -33,6 +35,7 @@ struct GuardianHome: View {
             .tabItem {
                 Label(language.tr("Разделы", "Sections"), systemImage: "square.grid.2x2")
             }
+            .accessibilityIdentifier("parentToolsTab")
             .tag(Destination.tools)
         }
         .onAppear { selection = remote || !link.archive.entries.isEmpty ? .child : .local }
@@ -54,6 +57,7 @@ private struct GuardianToolsView: View {
                 } label: {
                     Label(language.tr("Профили детей", "Child profiles"), systemImage: "person.2")
                 }
+                .accessibilityIdentifier("openProfiles")
                 Text(language.tr("Откройте вкладку «iPhone ребёнка», чтобы подключить устройство к профилю.",
                                  "Use the Child’s iPhone tab to link a device to a profile."))
                     .font(.caption).foregroundStyle(.secondary)

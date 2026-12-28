@@ -102,3 +102,25 @@ targets:
         INFOPLIST_FILE: DeviceActivityReportExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: DeviceActivityReportExtension/DeviceActivityReportExtension.entitlements
+
+  FamilyGuardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/UIFlows
+    dependencies:
+      - target: FamilyGuard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.familyguard.FamilyGuard.UITests
+        TEST_TARGET_NAME: FamilyGuard
+
+schemes:
+  FamilyGuard:
+    build:
+      targets:
+        FamilyGuard: all
+        FamilyGuardUITests: [test]
+    test:
+      targets:
+        - FamilyGuardUITests

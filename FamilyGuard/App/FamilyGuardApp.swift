@@ -33,6 +33,10 @@ struct FamilyGuardApp: App {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private var uiFlow: Bool {
+        ProcessInfo.processInfo.arguments.contains("--ui-flow")
+    }
+
     private var screenshotScreen: String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "--screenshot-screen"), arguments.indices.contains(index + 1) else { return nil }
@@ -73,6 +77,10 @@ struct FamilyGuardApp: App {
         #if DEBUG && targetEnvironment(simulator)
         screenshotContent
             .onAppear {
+                if uiFlow {
+                    AppGroupStorage.shared.saveUserRole(UserRole.parent.rawValue)
+                    GuardianActions.unlock()
+                }
                 guard screenshotScreen != nil else { return }
                 // An active process may still be on the launch screen on a busy simulator.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

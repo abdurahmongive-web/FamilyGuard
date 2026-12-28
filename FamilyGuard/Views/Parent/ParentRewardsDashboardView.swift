@@ -44,6 +44,7 @@ public struct ParentRewardsDashboardView: View {
                     .foregroundColor(.blue)
                     .cornerRadius(16)
                 }
+                .accessibilityIdentifier("openQuestCreator")
                 .buttonStyle(PlainButtonStyle())
                 .padding(.horizontal, 16)
 

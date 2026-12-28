@@ -46,6 +46,7 @@ public struct ParentChoreCreatorSheet: View {
             Form {
                 Section(header: Text(localizationManager.tr("Условие задания", "Quest Description"))) {
                     TextField(localizationManager.tr("Например: Выучить стихотворение, помыть посуду...", "e.g. Read 20 pages, clean room..."), text: $taskTitle)
+                        .accessibilityIdentifier("questTitle")
                         .font(.body)
                 }
 
@@ -86,10 +87,12 @@ public struct ParentChoreCreatorSheet: View {
                     }
                     
                     Toggle(localizationManager.tr("Ввести своё время вручную", "Enter custom minutes"), isOn: $isCustomMinutes)
+                        .accessibilityIdentifier("customRewardToggle")
                     
                     if isCustomMinutes {
                         HStack {
                             TextField(localizationManager.tr("От 5 до 480", "5 to 480"), text: $customMinutesText)
+                                .accessibilityIdentifier("customRewardMinutes")
                                 .keyboardType(.numberPad)
                                 .onChange(of: customMinutesText) { newValue in
                                     let digits = String(newValue.filter(\.isNumber).prefix(4))
@@ -130,6 +133,7 @@ public struct ParentChoreCreatorSheet: View {
                             dismiss()
                         }
                     }
+                    .accessibilityIdentifier("saveQuest")
                     .fontWeight(.bold)
                     .disabled(!canCreate)
                 }
