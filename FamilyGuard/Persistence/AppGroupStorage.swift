@@ -38,8 +38,12 @@ final class AppGroupStorage {
     }
     
     func loadLimits() -> [AppLimit] {
-        guard let data = sharedDefaults.data(forKey: StorageKeys.limitsConfiguration) else { return [] }
-        return (try? PropertyListDecoder().decode([AppLimit].self, from: data)) ?? []
+        checkedLimits() ?? []
+    }
+
+    func checkedLimits(required: Bool = false) -> [AppLimit]? {
+        RestrictionPolicy.readRules(StorageKeys.limitsConfiguration, from: sharedDefaults, as: [AppLimit].self,
+                                    required: required)
     }
 
     // MARK: - Selection
@@ -200,8 +204,12 @@ final class AppGroupStorage {
     }
     
     func loadSchedules() -> [BlockSchedule] {
-        guard let data = sharedDefaults.data(forKey: StorageKeys.schedulesConfiguration) else { return [] }
-        return (try? PropertyListDecoder().decode([BlockSchedule].self, from: data)) ?? []
+        checkedSchedules() ?? []
+    }
+
+    func checkedSchedules(required: Bool = false) -> [BlockSchedule]? {
+        RestrictionPolicy.readRules(StorageKeys.schedulesConfiguration, from: sharedDefaults, as: [BlockSchedule].self,
+                                    required: required)
     }
     
     // MARK: - Parental Settings
@@ -235,9 +243,10 @@ final class AppGroupStorage {
         }
     }
 
-    func loadChildProfiles() -> [ChildProfile] {
-        guard let data = sharedDefaults.data(forKey: StorageKeys.childProfiles) else { return [] }
-        return (try? JSONDecoder().decode([ChildProfile].self, from: data)) ?? []
+    func loadChildProfiles() -> [ChildProfile]? {
+        guard let value = sharedDefaults.object(forKey: StorageKeys.childProfiles) else { return [] }
+        guard let data = value as? Data else { return nil }
+        return try? JSONDecoder().decode([ChildProfile].self, from: data)
     }
 
     func saveActiveChildProfileID(_ id: UUID?) {

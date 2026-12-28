@@ -37,10 +37,9 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
         }
     }
 
-    private func read<T: Decodable>(_ key: String, as type: [T].Type) -> [T]? {
+    private func read<T: Decodable & Identifiable>(_ key: String, as type: [T].Type) -> [T]? {
         guard let defaults else { return nil }
-        guard let data = defaults.data(forKey: key) else { return nil }
-        return try? PropertyListDecoder().decode(type, from: data)
+        return RestrictionPolicy.readRules(key, from: defaults, as: type, required: true)
     }
 
     private func refresh(threshold: String? = nil) {

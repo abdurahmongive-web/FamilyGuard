@@ -10,7 +10,8 @@ final class AppGroupStorage {
     var profiles: [ChildProfile] = []
     var active: UUID?
     func saveChildProfiles(_ items: [ChildProfile]) { profiles = items }
-    func loadChildProfiles() -> [ChildProfile] { profiles }
+    var unreadable = false
+    func loadChildProfiles() -> [ChildProfile]? { unreadable ? nil : profiles }
     func saveActiveChildProfileID(_ id: UUID?) { active = id }
     func loadActiveChildProfileID() -> UUID? { active }
 }
@@ -80,6 +81,16 @@ final class StoreTests: XCTestCase {
         let saved = profiles.profiles
         let activeID = profiles.activeProfileID
         XCTAssertEqual(saved.count, 2)
+        var links = LinkArchive()
+        for profile in saved {
+            let identity = LinkIdentity(pair: UUID(), role: .parent, account: "parent", peer: profile.id.uuidString)
+            var device = LinkState(identity, profileID: profile.id)
+            device.connected = true
+            let displayed = device
+            try device.queue(Data([1]), from: displayed, disconnect: false, answer: false)
+            links = try links.replacing(nil, with: device)
+        }
+        let persisted = try JSONEncoder().encode(links)
         await service.purchaseMonthly()
         XCTAssertEqual(session.allTransactions().count, 1)
 
@@ -97,6 +108,30 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(profiles.profiles, saved)
         XCTAssertEqual(profiles.activeProfileID, activeID)
         XCTAssertFalse(profiles.addProfile(name: "Third"))
+        let restored = try JSONDecoder().decode(LinkArchive.self, from: persisted)
+        for profile in profiles.profiles {
+            profiles.selectActiveProfile(id: profile.id)
+            XCTAssertEqual(profiles.activeProfileID, profile.id)
+            let linked = try XCTUnwrap(restored.entry(for: profile.id))
+            XCTAssertEqual(linked, links.entry(for: profile.id))
+            XCTAssertTrue(linked.connected)
+            XCTAssertNotNil(linked.outbox.pending)
+        }
+        profiles.selectActiveProfile(id: try XCTUnwrap(activeID))
+    }
+
+    @MainActor
+    func testUnreadableProfilesDoNotReplaceSavedChildren() {
+        let storage = AppGroupStorage.shared
+        let profiles = ChildProfileService.shared
+        let before = profiles.profiles
+        storage.unreadable = true
+        defer { storage.unreadable = false; profiles.refreshFromStorage() }
+        profiles.refreshFromStorage()
+        XCTAssertTrue(profiles.storageError)
+        XCTAssertFalse(profiles.addProfile(name: "Replacement"))
+        XCTAssertEqual(storage.profiles, before)
+        XCTAssertEqual(profiles.profiles, before)
     }
 
     @MainActor

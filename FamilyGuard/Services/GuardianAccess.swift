@@ -3,6 +3,18 @@ import Security
 import CryptoKit
 import CommonCrypto
 
+// Use elapsed time, including sleep, for new lockouts. The date remains for
+// migration of records written before the monotonic start was available.
+enum AttemptClock {
+    static var ticks: UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+
+    static func remaining(start: UInt64, ticks: UInt64, duration: Int) -> Int {
+        // After a restart with a smaller counter, count only time since boot.
+        let elapsed = ticks >= start ? ticks - start : ticks
+        return max(0, duration - Int(elapsed / 1_000_000_000))
+    }
+}
+
 enum PINFailure: Error, Equatable {
     case unavailable, invalid, missing, changed
     case incorrect(remaining: Int), locked(seconds: Int)
@@ -119,27 +131,38 @@ actor GuardianAccess {
         var failedAttempts = 0
         var lockoutUntil: Date?
         var level: Int?
+        var startTicks: UInt64?
+        private static let intervals = [60, 300, 900, 1800, 3600]
 
-        mutating func remaining(at date: Date) throws -> Int {
-            guard failedAttempts >= 0, (0...4).contains(level ?? 0) else { throw PINFailure.unavailable }
-            guard let until = lockoutUntil else { return 0 }
-            let seconds = until.timeIntervalSince(date)
-            guard seconds.isFinite else { throw PINFailure.unavailable }
-            if seconds > 0 { return Int(min(ceil(seconds), Double(Int32.max))) }
+        mutating func remaining(at date: Date, ticks: UInt64) throws -> Int {
+            guard failedAttempts >= 0, (0...Self.intervals.count).contains(level ?? 0) else { throw PINFailure.unavailable }
+            if let startTicks {
+                guard lockoutUntil != nil, let level, level > 0 else { throw PINFailure.unavailable }
+                let delay = Self.intervals[level - 1]
+                let left = AttemptClock.remaining(start: startTicks, ticks: ticks, duration: delay)
+                if left > 0 { return left }
+                self.startTicks = nil
+            } else {
+                guard let until = lockoutUntil else { return 0 }
+                let seconds = until.timeIntervalSince(date)
+                guard seconds.isFinite else { throw PINFailure.unavailable }
+                if seconds > 0 { return Int(min(ceil(seconds), Double(Int32.max))) }
+            }
             lockoutUntil = nil
             failedAttempts = 0
             return 0
         }
 
-        mutating func charge(_ kind: GuardianCode, at date: Date) throws -> PINFailure {
-            let seconds = try remaining(at: date)
+        mutating func charge(_ kind: GuardianCode, at date: Date, ticks: UInt64) throws -> PINFailure {
+            let seconds = try remaining(at: date, ticks: ticks)
             guard seconds == 0 else { throw PINFailure.locked(seconds: seconds) }
             guard failedAttempts < kind.limit else { throw PINFailure.unavailable }
             failedAttempts += 1
             if failedAttempts < kind.limit { return .incorrect(remaining: kind.limit - failedAttempts) }
-            let intervals = [60, 300, 900, 1800, 3600]
-            let index = level ?? 0
-            level = min(index + 1, intervals.count - 1)
+            let intervals = Self.intervals
+            let index = min(level ?? 0, intervals.count - 1)
+            level = index + 1
+            startTicks = ticks
             lockoutUntil = date.addingTimeInterval(TimeInterval(intervals[index]))
             return .locked(seconds: intervals[index])
         }
@@ -155,7 +178,10 @@ actor GuardianAccess {
 
     private let storage: PINStorage
     private let now: @Sendable () -> Date
-    init(storage: PINStorage, now: @escaping @Sendable () -> Date = { Date() }) {
+    private let ticks: @Sendable () -> UInt64
+    init(storage: PINStorage, now: @escaping @Sendable () -> Date = { Date() },
+         ticks: @escaping @Sendable () -> UInt64 = { AttemptClock.ticks }) {
+        self.ticks = ticks
         self.storage = storage
         self.now = now
     }
@@ -183,7 +209,7 @@ actor GuardianAccess {
     func status(_ kind: GuardianCode) throws -> Status? {
         guard let record = try read(kind) else { return nil }
         guard var attempts = record.attempts else { throw PINFailure.unavailable }
-        let seconds = try attempts.remaining(at: now())
+        let seconds = try attempts.remaining(at: now(), ticks: ticks())
         guard seconds > 0 || attempts.failedAttempts < kind.limit else { throw PINFailure.unavailable }
         return Status(identity: record.saltHex, biometrics: record.biometrics, seconds: seconds)
     }
@@ -230,7 +256,7 @@ actor GuardianAccess {
         guard var record = try read(kind), var attempts = record.attempts else { throw PINFailure.missing }
         // Reserve the attempt durably before comparison. A failed write or a
         // process restart must not grant an uncounted guess.
-        let denial = try attempts.charge(kind, at: now())
+        let denial = try attempts.charge(kind, at: now(), ticks: ticks())
         record.attempts = attempts
         try save(record, for: kind)
         let candidate: String

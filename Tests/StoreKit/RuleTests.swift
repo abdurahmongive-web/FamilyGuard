@@ -103,6 +103,23 @@ final class RuleTests: XCTestCase {
         }
     }
 
+    func testCorruptRuleDataIsNotAnEmptyPolicy() throws {
+        try withRules { store, _, _ in
+            let key = StorageKeys.limitsConfiguration
+            func read() -> [AppLimit]? {
+                RestrictionPolicy.readRules(key, from: store, as: [AppLimit].self, required: true)
+            }
+            XCTAssertNil(read())
+            store.set(Data([1, 2]), forKey: key)
+            XCTAssertNil(read())
+            let limit = AppLimit(name: "Games", minutesPerDay: 30, selection: FamilyActivitySelection())
+            store.set(try PropertyListEncoder().encode([limit, limit]), forKey: key)
+            XCTAssertNil(read())
+            store.set(try PropertyListEncoder().encode([AppLimit]()), forKey: key)
+            XCTAssertEqual(read(), [])
+        }
+    }
+
     func testMidnightAndDelayedLimitEnd() throws {
         try withRules { store, cal, now in
             let today = RestrictionPolicy(store, now: now, calendar: cal)

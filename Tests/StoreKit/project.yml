@@ -29,6 +29,10 @@ targets:
       - sdk: StoreKitTest.framework
     sources:
       - StoreTests.swift
+      - ../../FamilyGuard/Models/UserRole.swift
+      - ../../FamilyGuard/FamilyLink/LinkArchive.swift
+      - ../../FamilyGuard/FamilyLink/LinkProtocol.swift
+      - ../../FamilyGuard/FamilyLink/QuestProtocol.swift
       - RuleTests.swift
       - ../../FamilyGuard/Services/BonusWindow.swift
       - ../../FamilyGuard/Services/RestrictionPolicy.swift

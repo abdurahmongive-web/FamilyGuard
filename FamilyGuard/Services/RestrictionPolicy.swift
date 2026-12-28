@@ -15,6 +15,15 @@ struct RestrictionPolicy {
         return Set(old.sorted().prefix(shortage))
     }
 
+    // Missing data on a new device is distinct from a malformed saved rule list.
+    static func readRules<T: Decodable & Identifiable>(_ key: String, from defaults: UserDefaults,
+                                                       as type: [T].Type, required: Bool) -> [T]? {
+        guard let value = defaults.object(forKey: key) else { return required ? nil : [] }
+        guard let data = value as? Data, let rules = try? PropertyListDecoder().decode(type, from: data),
+              Set(rules.map(\.id)).count == rules.count else { return nil }
+        return rules
+    }
+
     let defaults: UserDefaults
     let now: Date
     let calendar: Calendar

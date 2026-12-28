@@ -26,6 +26,7 @@ struct LinkState: Codable, Equatable {
     var activeRecovery: RecoveryVerifier?
     var recoveryFailures: Int?
     var retryAfter: Date?
+    var retryStartTicks: UInt64?
 
     var needsRecoverySetup: Bool {
         receipt.result != .released && receipt.recoveredAt != nil && receipt.recoveryID == nil
@@ -67,7 +68,7 @@ struct LinkState: Codable, Equatable {
                    checkpoint: (LinkState) throws -> Void,
                    apply: (Bool) throws -> Void) throws -> LinkState {
         guard identity.role == .child, identity.pair == receipt.pair else { throw LinkFailure.conflict }
-        if needsRecoverySetup && message.recovery == nil { throw LinkFailure.conflict }
+        if (needsRecoverySetup || (activeRecovery != nil && !message.disconnect)) && message.recovery == nil { throw LinkFailure.conflict }
         if let installing {
             // Never replay an older snapshot or substitute bytes after a crash.
             if try !message.stamp.delivery(for: identity.pair, after: installing.stamp),
@@ -101,8 +102,14 @@ struct LinkState: Codable, Equatable {
             next.activeRecovery = verifier
             next.recoveryFailures = nil
             next.retryAfter = nil
+            next.retryStartTicks = nil
         }
-        if next.receipt.result == .released { next.activeRecovery = nil }
+        if next.receipt.result == .released {
+            next.activeRecovery = nil
+            next.recoveryFailures = nil
+            next.retryAfter = nil
+            next.retryStartTicks = nil
+        }
         next.lastReceived = message
         next.connected = true
         next.invitation = nil
@@ -173,6 +180,8 @@ struct LinkArchive: Codable {
     private(set) var retiredPairs: Set<UUID>?
     private enum CodingKeys: String, CodingKey { case version, entries, recovery, retiredPairs }
 
+    var boundRole: UserRole? { recovery == nil ? entries.first?.identity.role : .child }
+
     func acceptsReplacement(_ link: LinkIdentity) -> Bool {
         guard retiredPairs?.contains(link.pair) != true else { return false }
         guard let recovery else { return true }
@@ -227,6 +236,17 @@ struct LinkArchive: Codable {
             guard acceptsReplacement(id), recovery == nil || value.receipt.recoveredAt == recovery?.date,
                   value.activeRecovery == nil || (id.role == .child && value.connected && value.receipt.result != .released)
             else { throw LinkFailure.conflict }
+            let failures = value.recoveryFailures ?? 0
+            guard (0...15).contains(failures),
+                  failures == 0 || value.activeRecovery != nil,
+                  (value.retryAfter != nil) == (failures > 0 && failures % 3 == 0),
+                  value.retryStartTicks == nil || value.retryAfter != nil else { throw LinkFailure.storage }
+            if id.role == .child {
+                guard value.receipt.recoveryID == value.activeRecovery?.id else { throw LinkFailure.storage }
+                if value.receipt.result == .installed {
+                    guard value.activeRecovery == value.lastReceived?.recovery else { throw LinkFailure.storage }
+                }
+            }
             try value.activeRecovery?.validate(for: id.pair)
             for message in [value.installing, value.lastReceived, value.lastSent, value.outbox.pending] {
                 try message?.recovery?.validate(for: id.pair)

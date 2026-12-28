@@ -94,6 +94,7 @@ private struct GuardianToolsView: View {
 
 struct FamilyLinkView: View {
     let role: UserRole
+    @ObservedObject private var profiles = ChildProfileService.shared
     @ObservedObject private var family = FamilyLink.shared
     @ObservedObject private var language = LocalizationManager.shared
 
@@ -105,7 +106,12 @@ struct FamilyLinkView: View {
         } else if let existing = family.archive.entries.first, existing.identity.role != role {
             Text(language.tr("На этом iPhone выбрана другая роль.", "This iPhone is linked in another role."))
         } else if role == .parent {
-            ChildDevicesView()
+            if profiles.storageError {
+                Text(language.tr("Не удалось загрузить профили. Повторите после разблокировки iPhone.",
+                                 "Could not load profiles. Unlock the iPhone and try again."))
+            } else {
+                ChildDevicesView()
+            }
         } else {
             DeviceForm(role: role, link: family.device(for: nil), name: nil)
         }

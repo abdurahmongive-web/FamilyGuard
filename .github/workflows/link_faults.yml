@@ -75,4 +75,4 @@ jobs:
             grep -Ei 'error:|invalid product|^.*StoreHost.*(Error|failed)|exception' "$RUNNER_TEMP/store.log" | tail -n 6 | cut -c 1-450 | sed 's/^/::error::/' || true
             exit 1
           fi
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); print(result["passedTests"], "passed,", result["failedTests"], "failed"); assert result["passedTests"] >= 10 and result["failedTests"] == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); print(result["passedTests"], "passed,", result["failedTests"], "failed"); assert result["passedTests"] >= 12 and result["failedTests"] == 0'

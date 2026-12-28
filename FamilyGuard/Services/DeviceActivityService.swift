@@ -211,7 +211,7 @@ final class DeviceActivityService: ObservableObject {
     // Restart only missing activities, so a foreground refresh never resets
     // the accumulated use of another daily limit.
     func restoreMissingMonitoring() {
-        guard !RecoveryBarrier.paused else { return }
+        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
         refreshActiveMonitorings()
         let storage = AppGroupStorage.shared
         guard storage.isAppGroupAvailable, FamilyControlsService.shared.isAuthorized,
@@ -219,6 +219,10 @@ final class DeviceActivityService: ObservableObject {
         if let child = FamilyLink.shared.archive.entries.first(where: { $0.identity.role == .child }) {
             guard child.installing == nil, child.receipt.result == .installed,
                   child.installed == child.receipt.stamp else { return }
+            if let limits = storage.checkedLimits(required: true), let schedules = storage.checkedSchedules(required: true) {
+                ManagedSettingsService.shared.protectRuleClock(limits.contains(where: \.isEnabled) ||
+                                                              schedules.contains(where: \.isEnabled))
+            }
         }
         ManagedSettingsService.shared.restoreManualBlockIfNeeded()
         let existing = Set(activeMonitorings)

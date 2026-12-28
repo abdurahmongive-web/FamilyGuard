@@ -45,6 +45,8 @@ struct FamilyGuardApp: App {
 
     @ViewBuilder private var screenshotContent: some View {
         switch screenshotScreen {
+        case "recovery-parent", "recovery-child", "recovery-relaunch":
+            RecoveryTestHost(screen: screenshotScreen ?? "")
         case "parent": GuardianHome()
         case "child": ChildDashboardView()
         case "grant", "grant-en": GrantExtraTimeSheet()

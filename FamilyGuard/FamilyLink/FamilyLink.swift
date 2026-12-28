@@ -10,11 +10,40 @@ final class FamilyLink: ObservableObject {
     private(set) var blocked = false
     private var devices: [UUID?: DeviceLink] = [:]
     fileprivate var inviting = false
-    private let file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
+    private let file: URL
+    fileprivate private(set) var guardianAccess = GuardianAccess.shared
+    #if DEBUG && targetEnvironment(simulator)
+    private var isolatedTest = false
+
+    // Exercise the real archive and PIN logic without accessing a live family.
+    init(testDirectory: UUID, screen: String, access: GuardianAccess) throws {
+        isolatedTest = true
+        guardianAccess = access
+        file = FileManager.default.temporaryDirectory.appendingPathComponent(testDirectory.uuidString)
+            .appendingPathComponent("recovery-test.json")
+        if screen == "recovery-parent" {
+            var parent = LinkState(LinkIdentity(pair: UUID(), role: .parent, account: "test-parent", peer: "test-child"),
+                                   profileID: UUID())
+            parent.connected = true
+            archive = try LinkArchive().replacing(nil, with: parent)
+        } else {
+            let saved = try JSONDecoder().decode(LinkArchive.self, from: Data(contentsOf: file))
+            if screen == "recovery-child" {
+                guard let message = saved.entries.first?.outbox.pending else { throw LinkFailure.storage }
+                let child = LinkState(LinkIdentity(pair: message.stamp.pair, role: .child, account: "test-child", peer: "test-parent"))
+                let installed = try child.receiving(message, authorized: true, checkpoint: { _ in }) { _ in }
+                try persist(LinkArchive().replacing(nil, with: installed))
+            } else {
+                archive = saved
+            }
+        }
+    }
+    #endif
     private let pathMonitor = NWPathMonitor()
     private var connectivity = LinkConnectivity()
 
     private init() {
+        file = URL.applicationSupportDirectory.appendingPathComponent("FamilyLink-v1.json")
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied
             Task { @MainActor [weak self] in
@@ -34,9 +63,22 @@ final class FamilyLink: ObservableObject {
     }
 
     func recover(code: String, pair: UUID) throws {
-        guard !blocked, AppGroupStorage.shared.isAppGroupAvailable,
+        guard !blocked else { throw LinkFailure.storage }
+        #if DEBUG && targetEnvironment(simulator)
+        if !isolatedTest { try checkChildStorage() }
+        #else
+        try checkChildStorage()
+        #endif
+        try consume(code: code, pair: pair)
+    }
+
+    private func checkChildStorage() throws {
+        guard AppGroupStorage.shared.isAppGroupAvailable,
               AppGroupStorage.shared.loadUserRole() == UserRole.child.rawValue
         else { throw LinkFailure.storage }
+    }
+
+    private func consume(code: String, pair: UUID) throws {
         try archive.recover(code: code, pair: pair, now: Date()) { updated in
             try persist(updated)
             if updated.recovery != nil {
@@ -51,6 +93,9 @@ final class FamilyLink: ObservableObject {
     // Safe to repeat if termination interrupted cleanup after the archive commit.
     func completeRecovery() throws {
         guard !blocked, archive.recovery != nil else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if isolatedTest { return }
+        #endif
         let storage = AppGroupStorage.shared
         guard storage.isAppGroupAvailable else { throw LinkFailure.storage }
         try RecoveryBarrier.setPaused(true)
@@ -59,7 +104,7 @@ final class FamilyLink: ObservableObject {
         storage.saveSchedules([])
         storage.clearSelection()
         ManagedSettingsService.shared.removeAllRestrictions()
-        guard storage.loadLimits().isEmpty, storage.loadSchedules().isEmpty,
+        guard storage.checkedLimits(required: true)?.isEmpty == true, storage.checkedSchedules(required: true)?.isEmpty == true,
               !storage.isBlockNowActive(), !storage.isChildProtectionEnabled(),
               storage.getBonusTimeExpiration() == nil else { throw LinkFailure.storage }
     }
@@ -98,7 +143,7 @@ final class FamilyLink: ObservableObject {
 
     func assign(pair: UUID, to profileID: UUID) throws {
         guard GuardianActions.current != nil else { throw LinkFailure.authorization }
-        guard let old = archive.entries.first(where: { $0.identity.pair == pair }),
+        guard !ChildProfileService.shared.storageError, let old = archive.entries.first(where: { $0.identity.pair == pair }),
               devices[old.profileID]?.working != true, canDeleteProfile(profileID)
         else { throw LinkFailure.conflict }
         let profiles = Set(ChildProfileService.shared.profiles.map(\.id))
@@ -244,7 +289,7 @@ final class DeviceLink: ObservableObject, Identifiable {
 
     func invite(email: String) async {
         guard let session = GuardianActions.current else { failure = .authorization; return }
-        guard state == nil, let profileID, ChildProfileService.shared.profiles.contains(where: { $0.id == profileID })
+        guard !ChildProfileService.shared.storageError, state == nil, let profileID, ChildProfileService.shared.profiles.contains(where: { $0.id == profileID })
         else { return }
         guard !family.inviting else { failure = .conflict; return }
         family.inviting = true
@@ -269,7 +314,7 @@ final class DeviceLink: ObservableObject, Identifiable {
         await perform(.child) { cloud in
             let storage = AppGroupStorage.shared
             try family.completeRecovery()
-            guard storage.isAppGroupAvailable, storage.loadLimits().isEmpty, storage.loadSchedules().isEmpty,
+            guard storage.isAppGroupAvailable, storage.checkedLimits()?.isEmpty == true, storage.checkedSchedules()?.isEmpty == true,
                   !storage.isBlockNowActive(), storage.getBonusTimeExpiration() == nil else { throw LinkFailure.conflict }
             let peer = try await cloud.resolve(email)
             let recovery = family.archive.recovery
@@ -319,7 +364,7 @@ final class DeviceLink: ObservableObject, Identifiable {
     func prepareRecovery(pin: String, pair: UUID) async throws -> RecoveryCode {
         guard let session = GuardianActions.current, state?.identity.pair == pair,
               state?.identity.role == .parent, state?.connected == true else { throw PINFailure.changed }
-        try await GuardianAccess.shared.verify(.parent, code: pin)
+        try await family.guardianAccess.verify(.parent, code: pin)
         guard !Task.isCancelled, session == GuardianActions.current, family.current(self),
               state?.identity.pair == pair else { throw PINFailure.changed }
         return try RecoveryCode(pair: pair)

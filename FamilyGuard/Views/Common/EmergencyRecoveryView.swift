@@ -20,10 +20,10 @@ struct RecoverySetupSheet: View {
             Form {
                 if let draft, phase == .active {
                     Section {
-                        Text(draft.text).font(.title3.monospaced().bold()).privacySensitive()
+                        Text(draft.text).font(.title3.monospaced().bold()).privacySensitive().accessibilityIdentifier("generatedRecoveryCode")
                         Text(tr("Запишите код и храните отдельно от обоих iPhone. Повторно посмотреть его нельзя.",
                                 "Write down the code and keep it away from both phones. It will not be shown again."))
-                        Toggle(tr("Я сохранил код", "I saved the code"), isOn: $saved)
+                        Toggle(tr("Я сохранил код", "I saved the code"), isOn: $saved).accessibilityIdentifier("recoverySaved")
                         Button(tr("Отправить данные для проверки", "Send verification data")) {
                             do {
                                 guard let session else { throw PINFailure.changed }
@@ -34,7 +34,7 @@ struct RecoverySetupSheet: View {
                                 errorText = tr("Не удалось сохранить замену. Проверьте связь и повторите вход.",
                                                "Could not save the replacement. Check the link and sign in again.")
                             }
-                        }.disabled(!saved || link.working)
+                        }.disabled(!saved || link.working).accessibilityIdentifier("registerRecovery")
                     } footer: {
                         Text(tr("Дождитесь подтверждения iPhone ребёнка. До замены сохраните и прежний код.",
                                 "Wait for confirmation from the child’s iPhone. Keep the previous code until then."))
@@ -42,7 +42,7 @@ struct RecoverySetupSheet: View {
                 } else {
                     Section {
                         SecureField(tr("Действующий PIN опекуна", "Current guardian PIN"), text: $pin)
-                            .keyboardType(.numberPad)
+                            .keyboardType(.numberPad).accessibilityIdentifier("recoveryPIN")
                         Button(tr("Создать одноразовый код", "Generate single-use code")) {
                             guard let token = GuardianActions.current else { return }
                             let input = pin
@@ -57,7 +57,7 @@ struct RecoverySetupSheet: View {
                                     draft = result
                                 } catch { errorText = guardianError(error) }
                             }
-                        }.disabled(!(4...6).contains(pin.count) || operation != nil)
+                        }.disabled(!(4...6).contains(pin.count) || operation != nil).accessibilityIdentifier("generateRecovery")
                     } footer: {
                         Text(tr("Код действует только для этого iPhone ребёнка. Он позволит отключить связь и снять ограничения FamilyGuard без интернета.",
                                 "The code works only for this child’s iPhone. It can disconnect the guardian and remove FamilyGuard restrictions offline."))
@@ -91,14 +91,18 @@ struct RecoverySetupSheet: View {
 public struct EmergencyRecoveryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @ObservedObject private var family = FamilyLink.shared
+    @ObservedObject private var family: FamilyLink
     @ObservedObject private var language = LocalizationManager.shared
     @State private var code = ""
     @State private var errorText: String?
     @State private var confirm = false
     @State private var completed = false
 
-    public init() {}
+    @MainActor public init() { family = .shared }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor init(testFamily: FamilyLink) { family = testFamily }
+    #endif
 
     private func tr(_ ru: String, _ en: String) -> String { language.tr(ru, en) }
 
@@ -110,7 +114,7 @@ public struct EmergencyRecoveryView: View {
                 } else if family.archive.recovery != nil {
                     if completed {
                         Label(tr("Код погашен. Старая связь отключена.", "Code used. Previous link disconnected."),
-                              systemImage: "checkmark.shield")
+                              systemImage: "checkmark.shield").accessibilityIdentifier("recoveryComplete")
                     } else {
                         Button(tr("Завершить снятие ограничений", "Finish clearing restrictions")) {
                             do { try family.completeRecovery(); completed = true; errorText = nil }
@@ -118,17 +122,17 @@ public struct EmergencyRecoveryView: View {
                         }
                     }
                     Text(tr("Откройте «Связь с опекуном». Для подключения нужны новое приглашение с прежнего аккаунта iCloud опекуна и новый резервный код.",
-                            "Open Guardian connection. Use a fresh invitation from the same guardian iCloud account and set up a new recovery code."))
+                            "Open Guardian connection. Use a fresh invitation from the same guardian iCloud account and set up a new recovery code.")).accessibilityIdentifier("recoveryInstructions")
                 } else if let child = family.archive.entry(for: nil), child.activeRecovery != nil {
                     Section {
                         Text(tr("При потере телефона опекуна введите сохранённый код. Он действует один раз, даже без интернета.",
                                 "If the guardian’s phone is lost, enter the saved code. It works once, even offline."))
                         SecureField(tr("Резервный код", "Recovery code"), text: $code)
-                            .keyboardType(.asciiCapable).autocorrectionDisabled()
+                            .keyboardType(.asciiCapable).autocorrectionDisabled().accessibilityIdentifier("recoveryInput")
                             .textInputAutocapitalization(.characters)
                         Button(tr("Отключить прежний iPhone", "Disconnect previous iPhone"), role: .destructive) {
                             confirm = true
-                        }.disabled(code.isEmpty || phase != .active)
+                        }.disabled(code.isEmpty || phase != .active).accessibilityIdentifier("submitRecovery")
                     }
                     .confirmationDialog(tr("Снять ограничения FamilyGuard и отключить опекуна? Код будет погашен.",
                                            "Remove FamilyGuard restrictions and disconnect the guardian? This uses the code."),
@@ -147,7 +151,7 @@ public struct EmergencyRecoveryView: View {
                     Text(tr("Резервный код не настроен. На телефоне опекуна откройте «iPhone ребёнка», выберите профиль и создайте код. Прежний мастер-PIN больше не действует.",
                             "No recovery code set up. On the guardian’s phone, open Child’s iPhone, select the profile and create a code. The old master PIN no longer works."))
                 }
-                if let errorText { Text(errorText).foregroundStyle(.red) }
+                if let errorText { Text(errorText).foregroundStyle(.red).accessibilityIdentifier("recoveryFailure") }
             }
             .navigationTitle(tr("Аварийный доступ", "Emergency access"))
             .navigationBarTitleDisplayMode(.inline)

@@ -28,10 +28,11 @@ jobs:
           xcodegen generate
           PHONE=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); print(next(x["udid"] for items in d["devices"].values() for x in items if x.get("isAvailable") and "iPhone" in x["name"]))')
           xcodebuild test -project FamilyGuard.xcodeproj -scheme FamilyGuard -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/FamilyGuardUI" -resultBundlePath "$RUNNER_TEMP/UIFlows.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/ui.log" 2>&1 || {
-            tail -n 100 "$RUNNER_TEMP/ui.log"
+            grep -E 'error:|Test Case .*failed' "$RUNNER_TEMP/ui.log" | cut -c 1-360 | tail -n 15 || true
+            tail -n 30 "$RUNNER_TEMP/ui.log"
             exit 1
           }
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/UIFlows.xcresult" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "UI tests passed,", r["failedTests"], "failed"); assert r["passedTests"] >= 4 and r["failedTests"] == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/UIFlows.xcresult" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "UI tests passed,", r["failedTests"], "failed"); assert r["passedTests"] >= 5 and r["failedTests"] == 0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

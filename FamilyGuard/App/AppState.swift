@@ -18,9 +18,10 @@ enum GuardianActions {
     static func unlock() { session.unlock() }
     static func lock() { session.lock() }
     static var current: UUID? {
-        session.activeToken(foreground: UIApplication.shared.applicationState == .active,
+        guard !FamilyLink.shared.blocked else { return nil }
+        return session.activeToken(foreground: UIApplication.shared.applicationState == .active,
                             saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
-                            linked: FamilyLink.shared.archive.entries.first?.identity.role)
+                            linked: FamilyLink.shared.archive.boundRole)
     }
 }
 
@@ -55,7 +56,7 @@ final class AppState: ObservableObject {
     private var access: RoleAccess {
         let link = FamilyLink.shared
         return RoleAccess(saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
-                          linked: link.archive.entries.first?.identity.role, linkAvailable: link.allowsRoleChange)
+                          linked: link.archive.boundRole, linkAvailable: link.allowsRoleChange)
     }
     
     // MARK: - Navigation Methods
@@ -126,6 +127,10 @@ final class AppState: ObservableObject {
     private func loadSavedState() {
         let storage = AppGroupStorage.shared
         let policy = access
+        guard !FamilyLink.shared.blocked else {
+            currentState = .roleUnavailable
+            return
+        }
         guard let role = policy.effective else {
             // An unreadable role on a configured device is not a new install.
             if storage.hasCompletedOnboarding() || storage.loadUserRole() != nil || !policy.linkAvailable {

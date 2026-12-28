@@ -124,4 +124,45 @@ struct SimulatorLinkView: View {
         try JSONEncoder().encode(next.receipt).write(to: receipt, options: .atomic)
     }
 }
+// Used only by the UI test host. GuardianAccess serializes all reads and writes.
+private final class RecoveryTestStorage: PINStorage, @unchecked Sendable {
+    private var values: [String: Data] = [:]
+    func read(_ account: String) throws -> Data? { values[account] }
+    func write(_ data: Data, account: String, create: Bool) throws {
+        guard create == (values[account] == nil) else { throw PINFailure.unavailable }
+        values[account] = data
+    }
+}
+
+struct RecoveryTestHost: View {
+    let screen: String
+    @State private var family: FamilyLink?
+    @State private var showSetup = false
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let family {
+                if screen == "recovery-parent", let parent = family.archive.entries.first {
+                    Text("Test guardian").accessibilityIdentifier("testGuardian")
+                        .sheet(isPresented: $showSetup) {
+                            RecoverySetupSheet(link: family.device(for: parent.profileID), pair: parent.identity.pair)
+                        }
+                } else {
+                    EmergencyRecoveryView(testFamily: family)
+                }
+            } else if failed { Text("Fixture failed") }
+            else { ProgressView() }
+        }.task {
+            guard family == nil, let directory = UUID(uuidString: ProcessInfo.processInfo.environment["FG_RECOVERY_TEST"] ?? "")
+            else { return }
+            do {
+                let access = GuardianAccess(storage: RecoveryTestStorage())
+                try await access.createParent("572913", biometrics: nil)
+                family = try FamilyLink(testDirectory: directory, screen: screen, access: access)
+                showSetup = screen == "recovery-parent"
+            } catch { failed = true }
+        }
+    }
+}
 #endif

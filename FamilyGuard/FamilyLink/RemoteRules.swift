@@ -64,7 +64,7 @@ struct RemoteRules: Codable {
         storage.saveLimits(limits)
         storage.saveSchedules(activeSchedules)
         do {
-            guard storage.loadLimits() == limits, storage.loadSchedules() == activeSchedules else {
+            guard storage.checkedLimits(required: true) == limits, storage.checkedSchedules(required: true) == activeSchedules else {
                 throw LinkFailure.storage
             }
             if !retire.isEmpty {
@@ -129,6 +129,7 @@ struct RemoteRules: Codable {
         guard !storage.isDailyLimitSuspendedToday(), !storage.isBedtimeSuspendedTonight(),
               storage.isBlockNowActive() == (block != nil),
               storage.getBonusTimeExpiration() == activeBonus else { throw LinkFailure.storage }
+        settings.protectRuleClock(limits.contains(where: \.isEnabled) || activeSchedules.contains(where: \.isEnabled))
         settings.refreshFromStorage()
     }
 }

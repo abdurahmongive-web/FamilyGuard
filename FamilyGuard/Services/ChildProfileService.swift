@@ -18,6 +18,8 @@ public final class ChildProfileService: ObservableObject {
     @Published public private(set) var profiles: [ChildProfile] = []
     @Published public private(set) var activeProfileID: UUID?
 
+    @Published private(set) var storageError = false
+
     private init() {
         loadFromStorage()
     }
@@ -31,7 +33,7 @@ public final class ChildProfileService: ObservableObject {
     }
 
     public var canAddAnotherChild: Bool {
-        SubscriptionService.shared.access.canAddProfile(count: profiles.count, at: Date())
+        !storageError && SubscriptionService.shared.access.canAddProfile(count: profiles.count, at: Date())
     }
 
     public func refreshFromStorage() {
@@ -64,7 +66,7 @@ public final class ChildProfileService: ObservableObject {
 
     public func updateProfile(_ updated: ChildProfile) {
         let trimmedName = String(updated.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
-        guard !trimmedName.isEmpty,
+        guard !storageError, !trimmedName.isEmpty,
               let index = profiles.firstIndex(where: { $0.id == updated.id }) else {
             return
         }
@@ -76,14 +78,14 @@ public final class ChildProfileService: ObservableObject {
     }
 
     public func selectActiveProfile(id: UUID) {
-        guard profiles.contains(where: { $0.id == id }) else { return }
+        guard !storageError, profiles.contains(where: { $0.id == id }) else { return }
         activeProfileID = id
         AppGroupStorage.shared.saveActiveChildProfileID(id)
     }
 
     @discardableResult
     public func deleteProfile(id: UUID) -> Bool {
-        guard profiles.count > 1, FamilyLink.shared.canDeleteProfile(id),
+        guard !storageError, profiles.count > 1, FamilyLink.shared.canDeleteProfile(id),
               let index = profiles.firstIndex(where: { $0.id == id }) else {
             return false
         }
@@ -98,7 +100,13 @@ public final class ChildProfileService: ObservableObject {
     // MARK: - Persistence
 
     private func loadFromStorage() {
-        var loaded = AppGroupStorage.shared.loadChildProfiles()
+        guard var loaded = AppGroupStorage.shared.loadChildProfiles(),
+              Set(loaded.map(\.id)).count == loaded.count,
+              !loaded.isEmpty || AppGroupStorage.shared.loadActiveChildProfileID() == nil else {
+            storageError = true
+            return
+        }
+        storageError = false
         if loaded.isEmpty {
             let defaultName = LocalizationManager.shared.tr("Ребёнок 1", "Child 1")
             let defaultProfile = ChildProfile(name: defaultName)

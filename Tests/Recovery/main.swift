@@ -59,27 +59,60 @@ precondition(rotated.activeRecovery == replacement.verifier)
 precondition(!RecoveryCode.matches(code.text, verifier: rotated.activeRecovery!))
 
 var archive = try restart(LinkArchive().replacing(nil, with: installed))
+// A correct code for another profile is still an incorrect attempt here.
+var foreign = archive
+do {
+    try foreign.recover(code: other.text, pair: pair, now: now) { foreign = try restart($0) }
+    fatalError("Foreign code accepted")
+} catch PINFailure.incorrect(remaining: 2) {}
+precondition(foreign.entries.first?.recoveryFailures == 1 && foreign.recovery == nil)
+var malformed = installed
+malformed.recoveryFailures = -1
+do {
+    _ = try archive.replacing(installed, with: malformed)
+    fatalError("Negative attempt count persisted")
+} catch LinkFailure.storage {}
+var downgraded = rotation.latest!
+downgraded.recovery = nil
+rejected { _ = try installed.receiving(downgraded, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() } }
+let pendingBytes = try JSONEncoder().encode(rotation)
+let resumed = try JSONDecoder().decode(LinkState.self, from: pendingBytes)
+precondition(!resumed.recoveryConfirmed && resumed.latest?.recovery == replacement.verifier)
+let replayed = try metadata.receiving(resumed.latest!, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+precondition(replayed == metadata)
 for index in 1...3 {
     do {
-        try archive.recover(code: "123456", pair: pair, now: now) { archive = try restart($0) }
+        try archive.recover(code: "123456", pair: pair, now: now, ticks: 0) { archive = try restart($0) }
         fatalError("Master PIN accepted")
     } catch let failure as PINFailure {
         precondition(failure == (index == 3 ? .locked(seconds: 120) : .incorrect(remaining: 3 - index)))
     }
 }
 do {
-    try archive.recover(code: code.text, pair: pair, now: now) { _ in fatalError("Lockout lost") }
+    try archive.recover(code: code.text, pair: pair, now: now, ticks: 0) { _ in fatalError("Lockout lost") }
     fatalError("Missing lockout")
 } catch PINFailure.locked(seconds: 120) {}
+do {
+    try archive.recover(code: code.text, pair: pair, now: now.addingTimeInterval(86400), ticks: 5_000_000_000) { _ in fatalError() }
+    fatalError("Clock change bypassed lockout")
+} catch PINFailure.locked(seconds: 115) {}
 let later = now.addingTimeInterval(121)
 do {
-    try archive.recover(code: code.text, pair: pair, now: later) { _ in throw LinkFailure.storage }
+    try archive.recover(code: code.text, pair: pair, now: later, ticks: 121_000_000_000) { _ in throw LinkFailure.storage }
     fatalError("Ignored write failure")
 } catch LinkFailure.storage {}
 precondition(archive.recovery == nil && archive.entries.count == 1)
-try archive.recover(code: code.text, pair: pair, now: later) { archive = try restart($0) }
+try archive.recover(code: code.text, pair: pair, now: later, ticks: 121_000_000_000) { archive = try restart($0) }
 precondition(archive.recovery?.date == later && archive.entries.isEmpty)
-rejected { try archive.recover(code: code.text, pair: pair, now: later) { _ in fatalError() } }
+let role = RoleAccess(saved: .parent, linked: archive.boundRole, linkAvailable: false)
+precondition(role.effective == .child && !role.canSelect(.parent) && !role.canReset)
+var forged = try JSONSerialization.jsonObject(with: JSONEncoder().encode(archive)) as! [String: Any]
+forged.removeValue(forKey: "retiredPairs")
+do {
+    _ = try JSONDecoder().decode(LinkArchive.self, from: JSONSerialization.data(withJSONObject: forged))
+    fatalError("Accepted recovery with missing retirement record")
+} catch LinkFailure.storage {}
+rejected { try archive.recover(code: code.text, pair: pair, now: later, ticks: 121_000_000_000) { _ in fatalError() } }
 rejected { _ = try archive.replacing(installed, with: rotated) }
 precondition(!archive.acceptsReplacement(installed.identity))
 precondition(!archive.acceptsReplacement(child(UUID(), peer: "stranger").identity))
@@ -101,6 +134,8 @@ let rearmed = try next.receiving(nextParent.latest!, authorized: true, checkpoin
 archive = try restart(archive.replacing(next, with: rearmed))
 precondition(archive.recovery == nil && !archive.acceptsReplacement(installed.identity))
 precondition(rearmed.receipt.recoveredAt == later && rearmed.activeRecovery == fresh.verifier)
+rejected { _ = try rearmed.receiving(rotation.latest!, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() } }
+rejected { _ = try archive.replacing(nil, with: installed) }
 precondition(!RecoveryCode.matches(code.text, verifier: fresh.verifier))
 // A later ordinary release must not put the replacement pair back into setup.
 let release = LinkEnvelope(stamp: LinkStamp(pair: newPair, revision: 2, change: UUID()),

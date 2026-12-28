@@ -28,6 +28,12 @@ public struct ChildProfilesView: View {
                     .listRowBackground(Color.clear)
             }
 
+            if childProfileService.storageError {
+                Text(localizationManager.tr("Не удалось прочитать профили. Изменения приостановлены до повторной загрузки.",
+                                            "Could not read profiles. Changes are paused until the next successful load."))
+                    .foregroundStyle(.red)
+            }
+
             Section(header: Text(localizationManager.tr("Профили детей", "Child Profiles"))) {
                 ForEach(childProfileService.profiles) { profile in
                     profileRow(profile)
@@ -69,6 +75,7 @@ public struct ChildProfilesView: View {
                 .accessibilityIdentifier("addChildProfile")
             }
         }
+        .disabled(childProfileService.storageError)
         .navigationTitle(localizationManager.tr("Профили детей", "Child Profiles"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddSheet) {

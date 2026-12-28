@@ -23,6 +23,7 @@ public final class ManagedSettingsService: ObservableObject {
     private let dailyLimitStore = ManagedSettingsStore(named: .dailyLimit)
     private let scheduleStore = ManagedSettingsStore(named: .schedule)
     private let blockNowStore = ManagedSettingsStore(named: .blockNow)
+    private let linkedClock = ManagedSettingsStore(named: .init("com.familyguard.store.linkedClock"))
     private let protectionStore = ManagedSettingsStore(named: .protection)
     private let studyFocusStore = ManagedSettingsStore(named: .studyFocus)
     
@@ -42,8 +43,12 @@ public final class ManagedSettingsService: ObservableObject {
     
     // MARK: - Foreground / Storage Sync
     
+    private var remoteRulesExpected: Bool {
+        FamilyLink.shared.archive.entry(for: nil)?.installed != nil
+    }
+
     public func refreshFromStorage() {
-        guard !RecoveryBarrier.paused else { return }
+        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
         self.isBlockNowActive = AppGroupStorage.shared.isBlockNowActive()
         self.isChildProtectionActive = AppGroupStorage.shared.isChildProtectionEnabled()
         self.isBedtimeSuspendedTonight = AppGroupStorage.shared.isBedtimeSuspendedTonight()
@@ -233,10 +238,11 @@ public final class ManagedSettingsService: ObservableObject {
 
     /// Синхронизирует dailyLimitStore после изменения, отключения или удаления лимита
     public func syncDailyLimitStoreAfterRuleChange() {
-        guard !RecoveryBarrier.paused else { return }
+        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
         let storage = AppGroupStorage.shared
         let policy = storage.restrictionPolicy
-        let enforced = policy.dailyRules(storage.loadLimits(), prune: true)
+        guard let limits = storage.checkedLimits(required: remoteRulesExpected) else { return }
+        let enforced = policy.dailyRules(limits, prune: true)
         isDailyLimitSuspendedToday = policy.dailySuspended
         isDailyLimitReachedToday = !policy.reached.isEmpty
         if enforced.isEmpty {
@@ -247,9 +253,10 @@ public final class ManagedSettingsService: ObservableObject {
     }
 
     public func syncScheduleStoreAfterRuleChange() {
-        guard !RecoveryBarrier.paused else { return }
+        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
         let policy = AppGroupStorage.shared.restrictionPolicy
-        let schedules = loadAndDisableExpiredSchedules(at: policy.now)
+        guard let saved = AppGroupStorage.shared.checkedSchedules(required: remoteRulesExpected) else { return }
+        let schedules = loadAndDisableExpiredSchedules(saved, at: policy.now)
         isBedtimeSuspendedTonight = policy.bedtimeSuspended
         let activeNow = policy.activeSchedules(schedules)
         AppGroupStorage.shared.saveActiveScheduleIDs(Set(activeNow.map { $0.id.uuidString }))
@@ -261,8 +268,8 @@ public final class ManagedSettingsService: ObservableObject {
         }
     }
 
-    private func loadAndDisableExpiredSchedules(at now: Date = Date()) -> [BlockSchedule] {
-        var schedules = AppGroupStorage.shared.loadSchedules()
+    private func loadAndDisableExpiredSchedules(_ saved: [BlockSchedule], at now: Date) -> [BlockSchedule] {
+        var schedules = saved
         var expiredSchedules: [BlockSchedule] = []
 
         for index in schedules.indices where schedules[index].isEnabled && schedules[index].isExpiredOneTime(at: now) {
@@ -324,6 +331,12 @@ public final class ManagedSettingsService: ObservableObject {
     
     // MARK: - Child Protection
     
+    // This policy belongs only to the child's remote rules. Do not change the
+    // guardian's local protection settings or lock unrelated device features.
+    func protectRuleClock(_ enabled: Bool) {
+        linkedClock.dateAndTime.requireAutomaticDateAndTime = enabled ? true : nil
+    }
+
     public func enableChildProtection() {
         guard AppGroupStorage.shared.isAppGroupAvailable,
               FamilyControlsService.shared.isAuthorized else { return }
@@ -354,6 +367,7 @@ public final class ManagedSettingsService: ObservableObject {
         scheduleStore.clearAllSettings()
         blockNowStore.clearAllSettings()
         protectionStore.clearAllSettings()
+        protectRuleClock(false)
         studyFocusStore.clearAllSettings()
         
         isBlockNowActive = false

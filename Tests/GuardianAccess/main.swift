@@ -24,7 +24,11 @@ final class TestStore: PINStorage, @unchecked Sendable {
         records[account] = data
     }
 
-    func service() -> GuardianAccess { GuardianAccess(storage: self, now: { self.date }) }
+    var offset: TimeInterval = 0
+    func service() -> GuardianAccess {
+        GuardianAccess(storage: self, now: { self.date.addingTimeInterval(self.offset) },
+                       ticks: { UInt64(self.date.timeIntervalSinceReferenceDate) * 1_000_000_000 })
+    }
 }
 
 func expect(_ error: PINFailure, _ action: () async throws -> Void) async throws {
@@ -87,9 +91,13 @@ func testMigrationAndLockout() async throws {
     try await expect(.unavailable) { try await store.service().verify(.parent, code: "1234") }
     store.unreadable = nil
     try await expect(.locked(seconds: 60)) { try await store.service().verify(.parent, code: "5555") }
+    store.offset = 86400
+    try await expect(.locked(seconds: 60)) { try await store.service().verify(.parent, code: "1234") }
+    store.offset = -86400
     store.date.addTimeInterval(10)
     try await expect(.locked(seconds: 50)) { try await store.service().verify(.parent, code: "1234") }
     try await store.service().verify(.quick, code: "3456")
+    store.offset = 0
     store.date.addTimeInterval(50)
     try await store.service().verify(.parent, code: "1234")
     for kind in [parent, quick] {
