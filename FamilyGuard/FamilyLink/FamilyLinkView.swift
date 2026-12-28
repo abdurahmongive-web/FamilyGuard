@@ -391,7 +391,7 @@ private struct DeviceForm: View {
         Section {
             Text(role == .parent
                  ? tr("Передайте код на iPhone ребёнка. В разделе «Связь с опекуном» введите его и получите ответный код.", "Send this code to the child’s iPhone. Enter it in Guardian connection to get the return code.")
-                 : tr("Передайте ответный код опекуну. После отправки первого правила нажмите «Обновить».", "Give this return code to your guardian. Refresh after they send the first rule."))
+                 : tr("Передайте ответный код опекуну. После настройки резервного кода или отправки правил нажмите «Обновить».", "Give your guardian the return code. Refresh after they set up recovery or send rules."))
             if role == .child && state.dirty {
                 Text(tr("Нажмите «Обновить» перед передачей ответного кода.", "Refresh before sharing the return code."))
             } else {

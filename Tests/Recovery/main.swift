@@ -50,7 +50,9 @@ precondition(parent.latest?.recovery == code.verifier)
 var rotation = snapshot
 let replacement = try RecoveryCode(pair: pair)
 try rotation.queueRecovery(replacement.verifier, emptyRules: Data())
-let failed = try installed.receiving(rotation.latest!, authorized: true, checkpoint: { _ in }) { _ in throw LinkFailure.monitoring }
+let metadata = try installed.receiving(rotation.latest!, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+precondition(metadata.activeRecovery == replacement.verifier && metadata.receipt.confirms(rotation.latest!.stamp))
+let failed = try installed.receiving(rotation.latest!, authorized: false, checkpoint: { _ in fatalError() }) { _ in fatalError() }
 precondition(failed.activeRecovery == code.verifier)
 let rotated = try failed.receiving(rotation.latest!, authorized: true, checkpoint: { _ in }) { _ in }
 precondition(rotated.activeRecovery == replacement.verifier)
@@ -100,4 +102,11 @@ archive = try restart(archive.replacing(next, with: rearmed))
 precondition(archive.recovery == nil && !archive.acceptsReplacement(installed.identity))
 precondition(rearmed.receipt.recoveredAt == later && rearmed.activeRecovery == fresh.verifier)
 precondition(!RecoveryCode.matches(code.text, verifier: fresh.verifier))
+// A later ordinary release must not put the replacement pair back into setup.
+let release = LinkEnvelope(stamp: LinkStamp(pair: newPair, revision: 2, change: UUID()),
+                           rules: Data(), disconnect: true, handledRequest: nil)
+let released = try rearmed.receiving(release, authorized: true, checkpoint: { _ in }) { _ in }
+precondition(released.receipt.result == .released && !released.needsRecoverySetup && released.activeRecovery == nil)
+let replay = try released.receiving(release, authorized: true, checkpoint: { _ in fatalError() }) { _ in fatalError() }
+precondition(replay == released)
 print("Offline recovery, rotation, lockout, crash safety, retired pairs and replacement passed")

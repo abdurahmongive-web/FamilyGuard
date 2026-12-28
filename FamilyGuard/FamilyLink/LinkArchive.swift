@@ -28,7 +28,7 @@ struct LinkState: Codable, Equatable {
     var retryAfter: Date?
 
     var needsRecoverySetup: Bool {
-        receipt.recoveredAt != nil && receipt.recoveryID == nil
+        receipt.result != .released && receipt.recoveredAt != nil && receipt.recoveryID == nil
     }
 
     var recoveryConfirmed: Bool {
@@ -38,7 +38,8 @@ struct LinkState: Codable, Equatable {
 
     mutating func queueRecovery(_ verifier: RecoveryVerifier, emptyRules: Data) throws {
         try verifier.validate(for: identity.pair)
-        guard identity.role == .parent, profileID != nil, connected, latest?.disconnect != true else { throw LinkFailure.conflict }
+        guard identity.role == .parent, profileID != nil, connected, latest?.disconnect != true,
+              receipt.result != .released else { throw LinkFailure.conflict }
         try outbox.enqueue(pair: identity.pair, rules: needsRecoverySetup ? emptyRules : lastSent?.rules ?? emptyRules,
                            disconnect: false, request: lastSent?.handledRequest, quests: lastSent?.quests)
         outbox.pending?.recovery = verifier
@@ -72,14 +73,26 @@ struct LinkState: Codable, Equatable {
             if try !message.stamp.delivery(for: identity.pair, after: installing.stamp),
                message != installing { throw LinkFailure.conflict }
         }
+        // Changing just the verifier needs a single archive write. Reinstalling
+        // identical rules here could reset local exceptions or a bonus.
+        let onlyRecovery: Bool
+        if let previous = lastReceived, installing == nil, receipt.confirms(previous.stamp),
+           installed == previous.stamp, !message.disconnect, message.recovery != nil,
+           message.recovery != previous.recovery {
+            onlyRecovery = message.rules == previous.rules && message.quests == previous.quests &&
+                message.handledRequest == previous.handledRequest
+        } else {
+            onlyRecovery = false
+        }
         var next = self
         var staged = self
         try next.receipt.receive(message, installed: &next.installed, authorized: authorized,
                                  previous: lastReceived, beforeApply: {
+            if onlyRecovery { return }
             staged.installing = message
             if staged != self { try checkpoint(staged) }
         }) {
-            try apply(installing != nil)
+            if !onlyRecovery { try apply(installing != nil) }
             staged.installing = nil
         }
         next.installing = staged.installing

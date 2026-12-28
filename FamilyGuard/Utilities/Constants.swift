@@ -39,9 +39,12 @@ enum RecoveryBarrier {
     }
 
     static func setPaused(_ pause: Bool) throws {
-        guard let file else { throw CocoaError(.fileNoSuchFile) }
+        guard var file else { throw CocoaError(.fileNoSuchFile) }
         if pause {
             try Data([1]).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try file.setResourceValues(flags)
         } else if paused {
             try FileManager.default.removeItem(at: file)
         }

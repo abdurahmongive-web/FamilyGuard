@@ -307,6 +307,7 @@ final class DeviceLink: ObservableObject, Identifiable {
                   let initial = try? JSONDecoder().decode(LinkReceipt.self, from: bytes),
                   initial.pair == pair, initial.result == .ready, initial.stamp == nil,
                   initial.recoveryID == nil else { throw LinkFailure.conflict }
+            guard session == GuardianActions.current else { throw LinkFailure.authorization }
             value.receipt = initial
             value.connected = true
             value.invitation = nil
