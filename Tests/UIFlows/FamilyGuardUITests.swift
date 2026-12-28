@@ -39,7 +39,12 @@ final class FamilyGuardUITests: XCTestCase {
         tap(title, "quest title")
         let unique = "UI Quest " + UUID().uuidString.prefix(8)
         title.typeText(unique)
-        tap(app.switches["customRewardToggle"], "custom minutes")
+        // The keyboard can cover the lower Form rows on a compact simulator.
+        app.swipeUp()
+        let custom = app.switches["customRewardToggle"]
+        tap(custom, "custom minutes")
+        XCTAssertEqual(custom.value as? String, "1")
+        app.swipeUp()
         let minutes = app.textFields["customRewardMinutes"]
         tap(minutes, "minutes field")
         minutes.typeText("4")
