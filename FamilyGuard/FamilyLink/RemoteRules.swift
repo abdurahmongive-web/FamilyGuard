@@ -38,7 +38,7 @@ struct RemoteRules: Codable {
         let oldSchedules = storage.loadSchedules()
         let activeSchedules = schedules.filter { !$0.isExpiredOneTime() }
         let oldBonus = storage.getBonusTimeExpiration()
-        let activeBonus = bonusUntil.flatMap { $0 > Date() ? $0 : nil }
+        let activeBonus = BonusWindow.activeDeadline(bonusUntil, now: Date())
         monitor.refreshActiveMonitorings()
         let active = Set(monitor.activeMonitorings)
         let changedLimits = limits.filter { rule in

@@ -20,6 +20,10 @@ jobs:
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/FamilyDevices/main.swift -o "$RUNNER_TEMP/device-tests"
           "$RUNNER_TEMP/device-tests"
+      - name: Stress link retries, outages, releases and concurrent profiles
+        run: |
+          swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/Services/BonusWindow.swift FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/LinkStress/main.swift -o "$RUNNER_TEMP/stress-tests"
+          "$RUNNER_TEMP/stress-tests"
       - name: Check quest delivery and single reward per approval
         run: |
           swiftc FamilyGuard/Models/UserRole.swift FamilyGuard/FamilyLink/QuestProtocol.swift FamilyGuard/FamilyLink/LinkProtocol.swift FamilyGuard/FamilyLink/LinkArchive.swift Tests/FamilyQuests/main.swift -o "$RUNNER_TEMP/quest-tests"

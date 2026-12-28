@@ -489,7 +489,15 @@ final class DeviceLink: ObservableObject, Identifiable {
         guard var value = state else { return }
         let link = value.identity
         backgroundUnavailable = !(await family.subscribe(cloud, account: link.account))
-        if link.role == .child && value.receipt.result == .released && !value.dirty { return }
+        if try !value.needsPolicyRead() {
+            if value.dirty {
+                guard try await cloud.account() == link.account,
+                      AppGroupStorage.shared.loadUserRole() == link.role.rawValue else { throw LinkFailure.account }
+                try await sendReceipt(value, via: cloud)
+                lastCheck = Date()
+            }
+            return
+        }
         let record = try await cloud.read(link)
         guard try await cloud.account() == link.account, state?.identity.pair == link.pair,
               AppGroupStorage.shared.loadUserRole() == link.role.rawValue else { throw LinkFailure.account }
@@ -529,19 +537,20 @@ final class DeviceLink: ObservableObject, Identifiable {
             } else if value.installing != nil || value.lastReceived != nil {
                 throw LinkFailure.conflict
             }
-            if value.dirty {
-                let reply = value.receipt
-                try await cloud.send(link, payload: JSONEncoder().encode(reply)) { data in
-                    guard self.family.current(self), self.state?.receipt == reply else { return false }
-                    let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
-                    return try reply.needsWrite(over: current)
-                }
-                guard family.current(self), state == value else { return }
-                value.dirty = false
-                try save(value)
-            }
+            if value.dirty { try await sendReceipt(value, via: cloud) }
         }
         lastCheck = Date()
+    }
+
+    private func sendReceipt(_ value: LinkState, via cloud: LinkCloud) async throws {
+        let sent = try await value.sendingReceipt { bytes, check in
+            try await cloud.send(value.identity, payload: bytes) { data in
+                guard self.family.current(self), self.state == value else { throw LinkFailure.conflict }
+                return try check(data)
+            }
+        }
+        guard family.current(self), state == value else { return }
+        try save(sent)
     }
 
     // A connected guardian first sends a release snapshot and waits for the

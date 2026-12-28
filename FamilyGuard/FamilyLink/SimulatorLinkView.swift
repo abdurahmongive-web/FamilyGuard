@@ -7,7 +7,7 @@ struct SimulatorLinkView: View {
     @State private var status = "Waiting"
     @State private var sent: LinkEnvelope?
     @State private var confirmed: LinkReceipt?
-    private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery"]
+    private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery", "combined"]
     private let pair = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private var directory: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     private var command: URL { directory.appendingPathComponent("link-command.json") }
@@ -42,6 +42,11 @@ struct SimulatorLinkView: View {
 
     private func sendOrConfirm() throws {
         let decoder = JSONDecoder()
+        if sent == nil, FileManager.default.fileExists(atPath: command.path) {
+            let restored = try decoder.decode(LinkEnvelope.self, from: Data(contentsOf: command))
+            guard restored.stamp.pair == pair else { throw LinkFailure.conflict }
+            sent = restored
+        }
         if let sent, confirmed?.stamp != sent.stamp, let data = try? Data(contentsOf: receipt) {
             let reply = try decoder.decode(LinkReceipt.self, from: data)
             if try reply.accepts(for: pair, sent: sent.stamp, after: confirmed), reply.confirms(sent.stamp) {
@@ -69,11 +74,16 @@ struct SimulatorLinkView: View {
         case 7:
             guard confirmed?.request != nil else { throw LinkFailure.conflict }
             policy.bonusUntil = BonusWindow.extending(policy.bonusUntil, minutes: 30, now: Date())
+        case 9:
+            policy.limits[0].minutesPerDay = 45
+            policy.schedules[0].startHour = 21
+            policy.block = empty
         default: break
         }
         var queue = LinkOutbox(previous: sent?.stamp)
         try queue.enqueue(pair: pair, rules: JSONEncoder().encode(policy), disconnect: false,
-                          request: step == 7 ? confirmed?.request : nil)
+                          request: step == 7 ? confirmed?.request : sent?.handledRequest)
+        queue.pending?.recovery = sent?.recovery
         if step == 8 {
             queue.pending?.recovery = try RecoveryCode(pair: pair).verifier
         }
@@ -111,15 +121,21 @@ struct SimulatorLinkView: View {
                 throw LinkFailure.unavailable
             }
         }) { interrupted in
-            guard interrupted == (step == 3) else { throw LinkFailure.conflict }
+            guard state.installed != message.stamp, interrupted == (step == 3) else { throw LinkFailure.conflict }
             let policy = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
-            guard policy.limits.first?.minutesPerDay == 90,
-                  (step < 2 || policy.schedules.first?.durationMinutes == 540),
-                  (policy.block != nil) == (step == 3),
+            guard policy.limits.first?.minutesPerDay == (step == 9 ? 45 : 90),
+                  (step < 2 || policy.schedules.first?.durationMinutes == (step == 9 ? 600 : 540)),
+                  (policy.block != nil) == (step == 3 || step == 9),
                   (policy.bonusUntil != nil) == (step >= 5) else { throw LinkFailure.invalidRules }
             status = "Simulated " + names[step - 1]
         }
         if step == 6 && next.receipt.request == nil { try next.receipt.askForTime() }
+        if step == 7 && state.installed == message.stamp {
+            guard next == state else { throw LinkFailure.conflict }
+            let counter = directory.appendingPathComponent("answer-replays.json")
+            let count = (try? JSONDecoder().decode(Int.self, from: Data(contentsOf: counter))) ?? 0
+            try JSONEncoder().encode(count + 1).write(to: counter, options: .atomic)
+        }
         if state != next { try JSONEncoder().encode(next).write(to: file, options: .atomic) }
         try JSONEncoder().encode(next.receipt).write(to: receipt, options: .atomic)
     }

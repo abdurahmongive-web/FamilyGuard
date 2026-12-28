@@ -53,7 +53,7 @@ try:
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
-    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery"), 1):
+    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery", "combined"), 1):
         atomic(parent / "scenario.json", json.dumps(step).encode())
         deadline = time.time() + 180
         while time.time() < deadline:
@@ -68,10 +68,14 @@ try:
             raise RuntimeError("Parent did not send " + action)
         command = (parent / "link-command.json").read_bytes()
         rules = json.loads(base64.b64decode(sent["rules"]))
-        assert rules["limits"][0]["minutesPerDay"] == 90
+        combined = action == "combined"
+        assert rules["limits"][0]["minutesPerDay"] == (45 if combined else 90)
         if step > 1:
-            assert rules["schedules"][0]["startHour"] == 22 and rules["schedules"][0]["endHour"] == 7
-        assert ("block" in rules) == (action == "block")
+            assert rules["schedules"][0]["startHour"] == (21 if combined else 22) and rules["schedules"][0]["endHour"] == 7
+        assert ("block" in rules) == (action == "block" or combined)
+        if combined:
+            assert sent["recovery"] == verifier and sent["handledRequest"] == request
+            assert rules["bonusUntil"] == answer_end
         if action == "bonus":
             bonus_end = rules["bonusUntil"]
         if action == "answer":
@@ -99,7 +103,6 @@ try:
             try:
                 response = json.loads((child / "link-receipt.json").read_bytes())
                 if response["stamp"] == sent["stamp"] and response["result"] == "installed":
-                    atomic(parent / "link-receipt.json", json.dumps(response).encode())
                     break
             except (FileNotFoundError, ValueError):
                 pass
@@ -117,6 +120,30 @@ try:
             assert request != sent["stamp"]["pair"]
         if action == "answer":
             assert response.get("request") is None
+            answer_end = rules["bonusUntil"]
+            # Lose the receipt, restart the guardian, and keep delivering the
+            # same answer until the child has actually processed ten duplicates.
+            sim("terminate", ids[0], "com.familyguard.FamilyGuard")
+            sim("launch", ids[0], "com.familyguard.FamilyGuard", "--simulate-parent")
+            deadline = time.time() + 180
+            counter = child / "answer-replays.json"
+            while time.time() < deadline:
+                atomic(child / "link-command.json", command)
+                if counter.exists() and json.loads(counter.read_bytes()) >= 10:
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError("Child did not process ten duplicate answers")
+            assert (parent / "link-command.json").read_bytes() == command
+            assert json.loads((parent / "confirmed.json").read_bytes())["stamp"]["revision"] == 6
+            saved = json.loads((child / "child-state.json").read_bytes())
+            assert saved["lastReceived"] == sent and saved["receipt"] == response
+            print("PASS parent restart and 10 duplicate answers before acknowledgement", flush=True)
+        if action == "recovery":
+            verifier = sent["recovery"]
+        if combined:
+            assert response["recoveryID"] == verifier["id"]
+        atomic(parent / "link-receipt.json", json.dumps(response).encode())
         while time.time() < deadline:
             try:
                 if json.loads((parent / "confirmed.json").read_bytes()) == response:
@@ -135,13 +162,14 @@ try:
             assert saved["installed"] == sent["stamp"] and saved["receipt"] == response
             atomic(child / "link-command.json", command)
         results.append({"action": action, "stamp": sent["stamp"], "receipt": response,
+                        "answerReplays": 10 if action == "answer" else 0,
                         "restartBeforeApply": action == "block", "rejectedStaleBlock": action == "unblock"})
         print("PASS", action, flush=True)
     time.sleep(3)
     for udid, role in zip(ids, ("parent", "child")):
         sim("io", udid, "screenshot", str(temp / (role + ".png")))
     (temp / "result.json").write_text(json.dumps({"mode": "simulated file transport", "scenarios": results}, indent=2))
-    print("All eight simulated scenarios passed")
+    print("All nine simulated scenarios passed")
 finally:
     for udid in ids:
         for action in ("shutdown", "delete"):

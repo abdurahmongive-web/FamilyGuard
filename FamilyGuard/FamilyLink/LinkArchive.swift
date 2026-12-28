@@ -117,6 +117,28 @@ struct LinkState: Codable, Equatable {
         return next
     }
 
+    // After a release the guardian can already have removed its zone. Even
+    // a lost response to our last write must be recoverable from our own zone.
+    func needsPolicyRead() throws -> Bool {
+        guard identity.role == .child, receipt.result == .released else { return true }
+        guard connected, installing == nil, let message = lastReceived, message.disconnect,
+              message.stamp.pair == identity.pair, receipt.pair == identity.pair,
+              installed == message.stamp, receipt.stamp == installed else { throw LinkFailure.conflict }
+        return false
+    }
+
+    @MainActor
+    func sendingReceipt(_ send: (Data, (Data?) throws -> Bool) async throws -> Void) async throws -> LinkState {
+        guard identity.role == .child, dirty else { throw LinkFailure.conflict }
+        try await send(JSONEncoder().encode(receipt)) { data in
+            let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
+            return try receipt.needsWrite(over: current)
+        }
+        var sent = self
+        sent.dirty = false
+        return sent
+    }
+
     var submitted: Set<UUID> {
         guard let message = questMessage, receipt.confirms(message.stamp), let quests = message.quests
         else { return [] }

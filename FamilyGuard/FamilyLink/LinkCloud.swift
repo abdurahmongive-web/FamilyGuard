@@ -123,7 +123,12 @@ struct LinkCloud {
               participant.permission == .readOnly else { throw LinkFailure.invitation }
         guard try check(root["payload"] as? Data) else { return }
         root["payload"] = payload as CKRecordValue
-        _ = try await mine.save(root)
+        do { _ = try await mine.save(root) }
+        catch let error as CKError where error.code == .serverRecordChanged {
+            // Re-read both streams on the bounded retry. The original check
+            // will still reject a competing snapshot or a different receipt.
+            throw LinkFailure.unavailable
+        }
     }
 
     func subscribe() async throws {

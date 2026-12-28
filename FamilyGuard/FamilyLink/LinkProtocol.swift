@@ -235,7 +235,9 @@ struct GuardianSync {
                id != expected?.recovery?.id { throw LinkFailure.conflict }
             if let event = receipt.recoveredAt, incoming.recoveredAt != event { throw LinkFailure.conflict }
             updated.receipt = incoming
-            updated.reportedAt = modifiedAt
+            if incoming != receipt || reportedAt == nil || (modifiedAt ?? .distantPast) > (reportedAt ?? .distantPast) {
+                updated.reportedAt = modifiedAt
+            }
         }
         if let pending {
             guard pending.stamp.pair == pair, lastSent?.disconnect != true,

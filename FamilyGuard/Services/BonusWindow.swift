@@ -1,6 +1,10 @@
 import Foundation
 
 enum BonusWindow {
+    static func activeDeadline(_ end: Date?, now: Date) -> Date? {
+        end.flatMap { $0 > now ? $0 : nil }
+    }
+
     // A request is for extra time, including when a previous reward is still active.
     // Reject a grant that would exceed the cap instead of silently reducing it.
     static func extending(_ current: Date?, minutes: Int, now: Date) -> Date? {
