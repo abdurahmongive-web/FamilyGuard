@@ -30,7 +30,38 @@ final class FamilyLink: ObservableObject {
     }
 
     var allowsRoleChange: Bool {
-        !blocked && archive.entries.isEmpty && !devices.values.contains { $0.working }
+        !blocked && archive.recovery == nil && archive.entries.isEmpty && !devices.values.contains { $0.working }
+    }
+
+    func recover(code: String, pair: UUID) throws {
+        guard !blocked, AppGroupStorage.shared.isAppGroupAvailable,
+              AppGroupStorage.shared.loadUserRole() == UserRole.child.rawValue
+        else { throw LinkFailure.storage }
+        try archive.recover(code: code, pair: pair, now: Date()) { updated in
+            try persist(updated)
+            if updated.recovery != nil {
+                devices.removeValue(forKey: nil)?.cancelRetry()
+            } else {
+                devices[nil]?.adoptAttempt(updated.entry(for: nil))
+            }
+        }
+        try completeRecovery()
+    }
+
+    // Safe to repeat if termination interrupted cleanup after the archive commit.
+    func completeRecovery() throws {
+        guard !blocked, archive.recovery != nil else { return }
+        let storage = AppGroupStorage.shared
+        guard storage.isAppGroupAvailable else { throw LinkFailure.storage }
+        try RecoveryBarrier.setPaused(true)
+        DeviceActivityService.shared.stopAllMonitoring()
+        storage.saveLimits([])
+        storage.saveSchedules([])
+        storage.clearSelection()
+        ManagedSettingsService.shared.removeAllRestrictions()
+        guard storage.loadLimits().isEmpty, storage.loadSchedules().isEmpty,
+              !storage.isBlockNowActive(), !storage.isChildProtectionEnabled(),
+              storage.getBonusTimeExpiration() == nil else { throw LinkFailure.storage }
     }
 
     func canDeleteProfile(_ id: UUID) -> Bool {
@@ -50,7 +81,19 @@ final class FamilyLink: ObservableObject {
 
     fileprivate func save(_ value: LinkState?, from device: DeviceLink) throws {
         guard current(device), value == nil || value?.profileID == device.profileID else { throw LinkFailure.conflict }
-        try persist(archive.replacing(device.state, with: value))
+        let updated = try archive.replacing(device.state, with: value)
+        if archive.recovery != nil && updated.recovery == nil {
+            // Only an empty, newly authenticated policy can cross this barrier.
+            try completeRecovery()
+            try RecoveryBarrier.setPaused(false)
+            do { try persist(updated) }
+            catch {
+                if archive.recovery != nil { try? RecoveryBarrier.setPaused(true) }
+                throw error
+            }
+        } else {
+            try persist(updated)
+        }
     }
 
     func assign(pair: UUID, to profileID: UUID) throws {
@@ -143,6 +186,10 @@ final class DeviceLink: ObservableObject, Identifiable {
         self.state = state
     }
 
+    fileprivate func adoptAttempt(_ updated: LinkState?) {
+        state = updated
+    }
+
     fileprivate func cancelRetry() {
         retryTask?.cancel()
         retryTask = nil
@@ -221,13 +268,23 @@ final class DeviceLink: ObservableObject, Identifiable {
         guard state == nil, profileID == nil, family.archive.entries.isEmpty else { return }
         await perform(.child) { cloud in
             let storage = AppGroupStorage.shared
+            try family.completeRecovery()
             guard storage.isAppGroupAvailable, storage.loadLimits().isEmpty, storage.loadSchedules().isEmpty,
                   !storage.isBlockNowActive(), storage.getBonusTimeExpiration() == nil else { throw LinkFailure.conflict }
             let peer = try await cloud.resolve(email)
+            let recovery = family.archive.recovery
+            if let recovery {
+                guard recovery.former.peer == peer, try await cloud.account() == recovery.former.account
+                else { throw LinkFailure.account }
+                // Retire the old private reply zone before offering a fresh one.
+                try await cloud.revoke(recovery.former)
+            }
             try await AuthorizationCenter.shared.requestAuthorization(for: .child)
             guard AuthorizationCenter.shared.authorizationStatus == .approved else { throw LinkFailure.authorization }
             let link = try await cloud.accept(code, role: .child, peer: peer, pair: nil)
+            guard family.archive.acceptsReplacement(link) else { throw LinkFailure.conflict }
             var value = LinkState(link)
+            value.receipt.recoveredAt = recovery?.date
             value.invitation = try await cloud.offer(link)
             value.dirty = true
             try save(value)
@@ -243,11 +300,36 @@ final class DeviceLink: ObservableObject, Identifiable {
             guard session == GuardianActions.current else { throw LinkFailure.authorization }
             let accepted = try await cloud.accept(code, role: .parent, peer: link.peer, pair: link.pair)
             guard link.account == accepted.account else { throw LinkFailure.account }
+            // A replacement guardian must see the recovery event before being
+            // allowed to send the first rules, including after a failed join.
+            let record = try await cloud.read(link)
+            guard let bytes = record["payload"] as? Data,
+                  let initial = try? JSONDecoder().decode(LinkReceipt.self, from: bytes),
+                  initial.pair == pair, initial.result == .ready, initial.stamp == nil,
+                  initial.recoveryID == nil else { throw LinkFailure.conflict }
+            value.receipt = initial
             value.connected = true
             value.invitation = nil
             try save(value)
             try await synchronize(cloud)
         }
+    }
+
+    func prepareRecovery(pin: String, pair: UUID) async throws -> RecoveryCode {
+        guard let session = GuardianActions.current, state?.identity.pair == pair,
+              state?.identity.role == .parent, state?.connected == true else { throw PINFailure.changed }
+        try await GuardianAccess.shared.verify(.parent, code: pin)
+        guard !Task.isCancelled, session == GuardianActions.current, family.current(self),
+              state?.identity.pair == pair else { throw PINFailure.changed }
+        return try RecoveryCode(pair: pair)
+    }
+
+    func registerRecovery(_ draft: RecoveryCode, session: UUID) throws {
+        guard session == GuardianActions.current, !working, family.current(self), var value = state
+        else { throw PINFailure.changed }
+        try value.queueRecovery(draft.verifier, emptyRules: JSONEncoder().encode(RemoteRules()))
+        try save(value)
+        Task { await refresh() }
     }
 
     func publish(_ rules: RemoteRules, from displayed: LinkState, disconnect: Bool = false, answer: Bool = false) async {
@@ -382,13 +464,20 @@ final class DeviceLink: ObservableObject, Identifiable {
                 try save(value)
             }
         } else {
-            guard state == value else { return }
+            guard family.current(self), state == value else { return }
             if let data {
                 let message = try JSONDecoder().decode(LinkEnvelope.self, from: data)
                 let authorized = !permissionLossPending && AuthorizationCenter.shared.authorizationStatus == .approved
                 value = try value.receiving(message, authorized: authorized, checkpoint: { try save($0) }) { interrupted in
                     let rules = try JSONDecoder().decode(RemoteRules.self, from: message.rules)
-                    try (message.disconnect ? RemoteRules() : rules).install(interrupted: interrupted)
+                    if family.archive.recovery != nil {
+                        guard !message.disconnect, message.recovery != nil, rules.limits.isEmpty,
+                              rules.schedules.isEmpty, rules.block == nil, rules.bonusUntil == nil,
+                              message.quests == nil else { throw LinkFailure.conflict }
+                        try family.completeRecovery()
+                    } else {
+                        try (message.disconnect ? RemoteRules() : rules).install(interrupted: interrupted)
+                    }
                 }
                 if state != value { try save(value) }
             } else if value.installing != nil || value.lastReceived != nil {
@@ -397,11 +486,11 @@ final class DeviceLink: ObservableObject, Identifiable {
             if value.dirty {
                 let reply = value.receipt
                 try await cloud.send(link, payload: JSONEncoder().encode(reply)) { data in
-                    guard self.state?.receipt == reply else { return false }
+                    guard self.family.current(self), self.state?.receipt == reply else { return false }
                     let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
                     return try reply.needsWrite(over: current)
                 }
-                guard state == value else { return }
+                guard family.current(self), state == value else { return }
                 value.dirty = false
                 try save(value)
             }

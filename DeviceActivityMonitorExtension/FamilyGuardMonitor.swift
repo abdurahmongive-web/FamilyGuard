@@ -44,7 +44,14 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     }
 
     private func refresh(threshold: String? = nil) {
-        guard let defaults else { return }
+        guard let defaults, !RecoveryBarrier.paused else { return }
+        defer {
+            // Recovery may have begun while this process was reading old rules.
+            if RecoveryBarrier.paused {
+                dailyLimitStore.clearAllSettings()
+                scheduleStore.clearAllSettings()
+            }
+        }
         let policy = RestrictionPolicy(defaults)
         if let limits = read(StorageKeys.limitsConfiguration, as: [AppLimit].self) {
             let enforced = policy.dailyRules(limits, threshold: threshold)
@@ -117,6 +124,7 @@ public final class FamilyGuardMonitor: DeviceActivityMonitor {
     }
     
     private func sendLocalWarning(title: String, body: String) {
+        guard !RecoveryBarrier.paused else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

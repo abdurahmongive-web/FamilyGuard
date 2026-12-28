@@ -26,7 +26,7 @@ public struct ChildDashboardView: View {
     
     @MainActor
     private var canShowQuickPasscodeButton: Bool {
-        !family.blocked && parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
+        !family.blocked && family.archive.recovery == nil && parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
     }
 
     @MainActor
@@ -94,6 +94,13 @@ public struct ChildDashboardView: View {
                                        detail: connectionText)
                     }
                     .buttonStyle(.plain)
+
+                    if family.archive.recovery != nil {
+                        Label(localizationManager.tr("Старая связь отключена. Подключите опекуна заново и создайте новый резервный код.",
+                                                     "Previous link disconnected. Reconnect your guardian and create a new recovery code."),
+                              systemImage: "shield")
+                            .font(.subheadline)
+                    }
 
                     // Кнопка экстренного восстановления
                     Button(action: {

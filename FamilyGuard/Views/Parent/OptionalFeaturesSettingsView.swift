@@ -7,7 +7,7 @@
 // 2. Быстрый 4-значный код на телефоне ребёнка (хранится в Keychain)
 // 3. Серия хороших привычек (Streak)
 // 4. PIN-код входа в Панель Опекуна (Keychain)
-// 5. Экстренное восстановление: Мастер-PIN + Recovery Key (Keychain)
+// 5. Экстренное восстановление: код для каждого подключённого iPhone
 // 6. Язык и сброс роли
 
 import SwiftUI
@@ -24,12 +24,10 @@ public struct OptionalFeaturesSettingsView: View {
     @ObservedObject private var localizationManager = LocalizationManager.shared
     
     @State private var action: GuardianSetting?
-    @State private var showEmergencySetup = false
     @State private var showPaywall = false
     @State private var showOfferCodeSheet = false
     @State private var showNoSelectionAlert = false
     @State private var hasQuickPasscode: Bool = SecurityService.shared.hasQuickPasscode
-    @State private var isRecoveryConfigured: Bool = EmergencyRecoveryService.shared.isRecoveryConfigured
     
     public init() {}
     
@@ -126,21 +124,14 @@ public struct OptionalFeaturesSettingsView: View {
                     action = .disableBiometrics
                 }
 
-                HStack {
-                    Text(localizationManager.tr("Экстренный Мастер-PIN", "Emergency Master PIN"))
-                    Spacer()
-                    Text(isRecoveryConfigured
-                         ? localizationManager.tr("Настроен", "Configured")
-                         : localizationManager.tr("Не настроен", "Not Configured"))
-                        .font(.caption)
-                        .foregroundColor(isRecoveryConfigured ? .green : .orange)
+                NavigationLink {
+                    FamilyLinkView(role: .parent)
+                } label: {
+                    Label(localizationManager.tr("Резервные коды детей", "Child recovery codes"), systemImage: "key")
                 }
-                
-                Button(isRecoveryConfigured
-                       ? localizationManager.tr("Обновить Мастер-PIN и ключ", "Update Master PIN & Key")
-                       : localizationManager.tr("Настроить экстренное восстановление", "Set Up Emergency Recovery")) {
-                    showEmergencySetup = true
-                }
+                Text(localizationManager.tr("Создайте отдельный код в профиле каждого подключённого iPhone. Старые мастер-PIN и аварийные ключи больше не действуют.",
+                                            "Set up a code for each linked iPhone. Legacy master PINs and emergency keys no longer work."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             
             // Подписка и промокоды
@@ -228,11 +219,6 @@ public struct OptionalFeaturesSettingsView: View {
         .sheet(item: $action) { setting in
             GuardianSettingSheet(setting: setting, onSaved: refreshSecurityFlags)
         }
-        .sheet(isPresented: $showEmergencySetup) {
-            EmergencyRecoverySetupSheet {
-                refreshSecurityFlags()
-            }
-        }
         .sheet(isPresented: $showPaywall) {
             PaywallView()
         }
@@ -253,7 +239,6 @@ public struct OptionalFeaturesSettingsView: View {
 
     private func refreshSecurityFlags() {
         hasQuickPasscode = SecurityService.shared.hasQuickPasscode
-        isRecoveryConfigured = EmergencyRecoveryService.shared.isRecoveryConfigured
     }
 }
 
@@ -384,129 +369,6 @@ private struct GuardianSettingSheet: View {
                 guard !Task.isCancelled else { return }
                 operation = nil
                 errorText = guardianError(error)
-            }
-        }
-    }
-}
-
-// MARK: - Настройка экстренного восстановления (Мастер-PIN + Recovery Key)
-
-private struct EmergencyRecoverySetupSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var localizationManager = LocalizationManager.shared
-    let onSaved: () -> Void
-    
-    @State private var masterPin: String = ""
-    @State private var confirmPin: String = ""
-    @State private var backupEmail: String = EmergencyRecoveryService.shared.backupContactEmail ?? ""
-    @State private var generatedKey: String?
-    @State private var copiedKey: Bool = false
-    @State private var errorText: String?
-    
-    var body: some View {
-        NavigationStack {
-            Form {
-                if let key = generatedKey {
-                    Section(
-                        header: Text(localizationManager.tr("Аварийный Recovery Key", "Emergency Recovery Key")),
-                        footer: Text(localizationManager.tr(
-                            "Запишите или сохраните этот ключ в надёжном месте. Повторно посмотреть его нельзя — в устройстве хранится только криптографический хэш.",
-                            "Write down or save this key safely. It cannot be viewed again — only its cryptographic hash is stored on the device."
-                        ))
-                    ) {
-                        Text(key)
-                            .font(.headline.monospaced())
-                            .foregroundColor(.blue)
-                            .padding(.vertical, 4)
-                        
-                        Button(copiedKey
-                               ? localizationManager.tr("Скопировано ✅", "Copied ✅")
-                               : localizationManager.tr("Скопировать ключ", "Copy Key")) {
-                            UIPasteboard.general.setItems(
-                                [[UIPasteboard.typeAutomatic: key]],
-                                options: [.expirationDate: Date().addingTimeInterval(120)]
-                            )
-                            copiedKey = true
-                        }
-                    }
-                } else {
-                    Section(
-                        header: Text(localizationManager.tr("Мастер-PIN (6 цифр)", "Master PIN (6 digits)")),
-                        footer: Text(localizationManager.tr(
-                            "Используется на экране «Экстренное восстановление» для мгновенного снятия всех ограничений при утере телефона опекуна.",
-                            "Used in Emergency Recovery to immediately clear all restrictions if the guardian's phone is lost."
-                        ))
-                    ) {
-                        SecureField(localizationManager.tr("6 цифр", "6 digits"), text: $masterPin)
-                            .keyboardType(.numberPad)
-                            .onChange(of: masterPin) { newValue in
-                                let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                                if filtered != newValue { masterPin = filtered }
-                            }
-                        
-                        SecureField(localizationManager.tr("Повторите 6 цифр", "Confirm 6 digits"), text: $confirmPin)
-                            .keyboardType(.numberPad)
-                            .onChange(of: confirmPin) { newValue in
-                                let filtered = String(newValue.filter(\.isNumber).prefix(6))
-                                if filtered != newValue { confirmPin = filtered }
-                            }
-                    }
-                    
-                    Section(header: Text(localizationManager.tr("Резервный контакт (опционально)", "Backup Contact (Optional)"))) {
-                        TextField(localizationManager.tr("Email опекуна", "Guardian Email"), text: $backupEmail)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
-                    
-                    if let error = errorText {
-                        Section {
-                            Text(error)
-                                .foregroundColor(.red)
-                                .font(.caption)
-                        }
-                    }
-                }
-            }
-            .navigationTitle(localizationManager.tr("Экстренный доступ", "Emergency Access"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(generatedKey == nil
-                           ? localizationManager.tr("Отмена", "Cancel")
-                           : localizationManager.tr("Готово", "Done")) {
-                        dismiss()
-                    }
-                }
-                
-                if generatedKey == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(localizationManager.tr("Создать", "Create")) {
-                            guard masterPin.count == 6, masterPin.allSatisfy(\.isNumber) else {
-                                errorText = localizationManager.tr(
-                                    "Мастер-PIN должен состоять ровно из 6 цифр.",
-                                    "Master PIN must be exactly 6 digits."
-                                )
-                                return
-                            }
-                            guard masterPin == confirmPin else {
-                                errorText = localizationManager.tr("PIN-коды не совпадают.", "PINs do not match.")
-                                return
-                            }
-                            if let key = EmergencyRecoveryService.shared.setupRecovery(pin: masterPin, email: backupEmail) {
-                                errorText = nil
-                                generatedKey = key
-                                onSaved()
-                            } else {
-                                errorText = localizationManager.tr(
-                                    "Не удалось сохранить конфигурацию в Keychain.",
-                                    "Failed to save configuration to Keychain."
-                                )
-                            }
-                        }
-                        .fontWeight(.bold)
-                    }
-                }
             }
         }
     }

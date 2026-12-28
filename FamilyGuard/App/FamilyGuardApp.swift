@@ -104,6 +104,7 @@ struct FamilyGuardApp: App {
                 .environmentObject(childProfileService)
                 .environmentObject(subscriptionService)
                 .environment(\.locale, Locale(identifier: localizationManager.currentLanguage.rawValue))
+                .onAppear { try? FamilyLink.shared.completeRecovery() }
                 .onChange(of: familyControlsService.authorizationStatus) { status in
                     Task { await FamilyLink.shared.authorizationChanged(status) }
                 }
@@ -118,6 +119,7 @@ struct FamilyGuardApp: App {
                 }
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
+                        try? FamilyLink.shared.completeRecovery()
                         Task { await FamilyLink.shared.refresh() }
                         managedSettingsService.refreshFromStorage()
                         deviceActivityService.restoreMissingMonitoring()

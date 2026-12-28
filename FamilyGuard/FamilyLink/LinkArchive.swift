@@ -22,6 +22,27 @@ struct LinkState: Codable, Equatable {
     // Present only between the durable pre-install write and a completed install.
     // Optional so archives saved before this field existed remain readable.
     var installing: LinkEnvelope?
+    // A failed or interrupted update never replaces the last working verifier.
+    var activeRecovery: RecoveryVerifier?
+    var recoveryFailures: Int?
+    var retryAfter: Date?
+
+    var needsRecoverySetup: Bool {
+        receipt.recoveredAt != nil && receipt.recoveryID == nil
+    }
+
+    var recoveryConfirmed: Bool {
+        guard let message = latest, let verifier = message.recovery else { return false }
+        return receipt.confirms(message.stamp) && receipt.recoveryID == verifier.id
+    }
+
+    mutating func queueRecovery(_ verifier: RecoveryVerifier, emptyRules: Data) throws {
+        try verifier.validate(for: identity.pair)
+        guard identity.role == .parent, profileID != nil, connected, latest?.disconnect != true else { throw LinkFailure.conflict }
+        try outbox.enqueue(pair: identity.pair, rules: needsRecoverySetup ? emptyRules : lastSent?.rules ?? emptyRules,
+                           disconnect: false, request: lastSent?.handledRequest, quests: lastSent?.quests)
+        outbox.pending?.recovery = verifier
+    }
 
     init(_ link: LinkIdentity, profileID: UUID? = nil) {
         self.profileID = profileID
@@ -35,7 +56,7 @@ struct LinkState: Codable, Equatable {
     var questMessage: LinkEnvelope? { identity.role == .parent ? latest : lastReceived }
 
     var canChangeQuests: Bool {
-        guard connected, installing == nil, let message = questMessage, !message.disconnect,
+        guard !needsRecoverySetup, connected, installing == nil, let message = questMessage, !message.disconnect,
               receipt.confirms(message.stamp), receipt.submittedQuests != nil,
               message.stamp.pair == identity.pair else { return false }
         return identity.role == .parent ? (profileID != nil && outbox.pending == nil) : installed == message.stamp
@@ -45,6 +66,7 @@ struct LinkState: Codable, Equatable {
                    checkpoint: (LinkState) throws -> Void,
                    apply: (Bool) throws -> Void) throws -> LinkState {
         guard identity.role == .child, identity.pair == receipt.pair else { throw LinkFailure.conflict }
+        if needsRecoverySetup && message.recovery == nil { throw LinkFailure.conflict }
         if let installing {
             // Never replay an older snapshot or substitute bytes after a crash.
             if try !message.stamp.delivery(for: identity.pair, after: installing.stamp),
@@ -61,6 +83,13 @@ struct LinkState: Codable, Equatable {
             staged.installing = nil
         }
         next.installing = staged.installing
+        if next.receipt.confirms(message.stamp), let verifier = message.recovery,
+           next.activeRecovery != verifier {
+            next.activeRecovery = verifier
+            next.recoveryFailures = nil
+            next.retryAfter = nil
+        }
+        if next.receipt.result == .released { next.activeRecovery = nil }
         next.lastReceived = message
         next.connected = true
         next.invitation = nil
@@ -102,17 +131,19 @@ struct LinkState: Codable, Equatable {
         guard payload.count < 500_000 else { throw LinkFailure.invalidRules }
         try outbox.enqueue(pair: identity.pair, rules: payload, disconnect: false,
                            request: message.handledRequest, quests: board)
+        outbox.pending?.recovery = message.recovery
     }
 
     // Capture the recipient and the displayed request before leaving the editor.
     mutating func queue(_ payload: Data, from displayed: LinkState, disconnect: Bool, answer: Bool) throws {
-        guard identity.role == .parent, connected, identity == displayed.identity,
+        guard !needsRecoverySetup, identity.role == .parent, connected, identity == displayed.identity,
               profileID != nil, profileID == displayed.profileID,
               latest?.stamp == displayed.latest?.stamp, latest?.disconnect != true,
               !answer || (receipt.request != nil && receipt.request == displayed.receipt.request &&
                           receipt.request != lastSent?.handledRequest) else { throw LinkFailure.conflict }
         try outbox.enqueue(pair: identity.pair, rules: payload, disconnect: disconnect,
                            request: answer ? receipt.request : lastSent?.handledRequest, quests: lastSent?.quests)
+        if !disconnect { outbox.pending?.recovery = lastSent?.recovery }
     }
 }
 
@@ -121,7 +152,31 @@ struct LinkState: Codable, Equatable {
 struct LinkArchive: Codable {
     private(set) var entries: [LinkState] = []
     private let version: Int
-    private enum CodingKeys: String, CodingKey { case version, entries }
+    struct RecoveryEvent: Codable, Equatable {
+        let former: LinkIdentity
+        let date: Date
+    }
+    private(set) var recovery: RecoveryEvent?
+    private(set) var retiredPairs: Set<UUID>?
+    private enum CodingKeys: String, CodingKey { case version, entries, recovery, retiredPairs }
+
+    func acceptsReplacement(_ link: LinkIdentity) -> Bool {
+        guard retiredPairs?.contains(link.pair) != true else { return false }
+        guard let recovery else { return true }
+        return link.role == .child && recovery.former.account == link.account &&
+               recovery.former.peer == link.peer && recovery.former.pair != link.pair
+    }
+
+    // Consumption, detachment and the recovery event share one atomic archive write.
+    func detaching(_ child: LinkState, at date: Date) throws -> Self {
+        guard entries == [child], child.identity.role == .child, child.activeRecovery != nil,
+              recovery == nil else { throw LinkFailure.conflict }
+        var updated = self
+        updated.entries = []
+        updated.recovery = RecoveryEvent(former: child.identity, date: date)
+        updated.retiredPairs = (retiredPairs ?? []).union([child.identity.pair])
+        return updated
+    }
 
     init() { version = 2 }
 
@@ -131,6 +186,8 @@ struct LinkArchive: Codable {
         if fields.contains(.version) || fields.contains(.entries) {
             guard try fields.decode(Int.self, forKey: .version) == version else { throw LinkFailure.storage }
             entries = try fields.decode([LinkState].self, forKey: .entries)
+            recovery = try fields.decodeIfPresent(RecoveryEvent.self, forKey: .recovery)
+            retiredPairs = try fields.decodeIfPresent(Set<UUID>.self, forKey: .retiredPairs)
         } else {
             var legacy = try LinkState(from: decoder)
             legacy.profileID = nil
@@ -144,12 +201,23 @@ struct LinkArchive: Codable {
     }
 
     private func validate() throws {
+        if let recovery {
+            guard recovery.former.role == .child, retiredPairs?.contains(recovery.former.pair) == true
+            else { throw LinkFailure.storage }
+        }
         guard let first = entries.first?.identity else { return }
         var pairs = Set<UUID>()
         var profiles = Set<UUID?>()
         var peers = Set<String>()
         for value in entries {
             let id = value.identity
+            guard acceptsReplacement(id), recovery == nil || value.receipt.recoveredAt == recovery?.date,
+                  value.activeRecovery == nil || (id.role == .child && value.connected && value.receipt.result != .released)
+            else { throw LinkFailure.conflict }
+            try value.activeRecovery?.validate(for: id.pair)
+            for message in [value.installing, value.lastReceived, value.lastSent, value.outbox.pending] {
+                try message?.recovery?.validate(for: id.pair)
+            }
             try value.lastReceived?.quests?.validate(for: id.pair)
             if let pending = value.installing {
                 guard id.role == .child, pending.stamp.pair == id.pair,
@@ -189,6 +257,10 @@ struct LinkArchive: Codable {
             result.entries.append(next)
         }
         try result.validate()
+        if result.recovery != nil, let next, let verifier = next.activeRecovery,
+           next.receipt.recoveryID == verifier.id, next.receipt.result == .installed {
+            result.recovery = nil
+        }
         return result
     }
 

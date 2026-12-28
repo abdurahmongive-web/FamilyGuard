@@ -53,7 +53,7 @@ try:
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
-    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request", "answer"), 1):
+    for step, action in enumerate(("limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery"), 1):
         atomic(parent / "scenario.json", json.dumps(step).encode())
         deadline = time.time() + 180
         while time.time() < deadline:
@@ -106,6 +106,12 @@ try:
             time.sleep(0.5)
         else:
             raise RuntimeError("No matching receipt for " + action)
+        if action == "recovery":
+            assert set(sent["recovery"]) == {"pair", "id", "tag"}
+            assert sent["recovery"]["pair"] == sent["stamp"]["pair"]
+            assert response["recoveryID"] == sent["recovery"]["id"]
+            saved = json.loads((child / "child-state.json").read_bytes())
+            assert saved["activeRecovery"] == sent["recovery"]
         if action == "request":
             request = response["request"]
             assert request != sent["stamp"]["pair"]
@@ -135,7 +141,7 @@ try:
     for udid, role in zip(ids, ("parent", "child")):
         sim("io", udid, "screenshot", str(temp / (role + ".png")))
     (temp / "result.json").write_text(json.dumps({"mode": "simulated file transport", "scenarios": results}, indent=2))
-    print("All seven simulated scenarios passed")
+    print("All eight simulated scenarios passed")
 finally:
     for udid in ids:
         for action in ("shutdown", "delete"):

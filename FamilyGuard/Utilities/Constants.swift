@@ -25,6 +25,29 @@ enum AppConstants {
     static let appGroupID = "group.com.familyguard.shared"
 }
 
+// Cross-process barrier for delayed DeviceActivity callbacks. The authoritative
+// recovery event lives in LinkArchive and repairs this marker after a crash.
+enum RecoveryBarrier {
+    private static var file: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.appGroupID)?
+            .appendingPathComponent("FamilyGuard-recovery-v1")
+    }
+
+    static var paused: Bool {
+        guard let file else { return false }
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    static func setPaused(_ pause: Bool) throws {
+        guard let file else { throw CocoaError(.fileNoSuchFile) }
+        if pause {
+            try Data([1]).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else if paused {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+}
+
 // MARK: - Device Activity Names
 
 /// DeviceActivityName — это уникальное имя для каждого "расписания мониторинга".

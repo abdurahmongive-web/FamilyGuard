@@ -365,7 +365,7 @@ private struct LegalDocumentSheet: View {
 
                 • Данные Screen Time и список выбранных приложений хранятся локально на устройстве с помощью системных фреймворков Apple (FamilyControls, ManagedSettings, DeviceActivity).
                 • Разработчик не имеет доступа к списку ваших приложений, истории активности и перепискам.
-                • Все PIN-коды и ключи восстановления защищены криптографической солью SHA-256 и хранятся в системном Keychain устройства.
+                • Данные проверки PIN хранятся в Keychain. Для аварийного восстановления через iCloud передаются только данные проверки одноразового кода.
                 • Рекламные модули (в бесплатном тарифе) никогда не показываются детям и изолированы от данных родительского контроля.
                 """,
                 """
@@ -373,7 +373,7 @@ private struct LegalDocumentSheet: View {
 
                 • Screen Time rules and app selections remain local to your device using Apple's system frameworks (FamilyControls, ManagedSettings, DeviceActivity).
                 • The developer never has access to your selected apps or personal usage history.
-                • All PIN codes and recovery keys are salted with SHA-256 and stored in the device Keychain.
+                • PIN verification data is stored in Keychain. Only verification data for the single-use recovery code is shared through iCloud.
                 • Advertising modules (in the free tier) are strictly isolated from parental control data and never shown on child screens.
                 """
             )

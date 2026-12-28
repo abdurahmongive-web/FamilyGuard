@@ -96,7 +96,8 @@ struct LinkCloud {
             throw LinkFailure.invitation
         }
         if metadata.participantStatus != .accepted { _ = try await container.accept(metadata) }
-        _ = try await read(link)
+        let record = try await read(link)
+        if role == .child && record["payload"] != nil { throw LinkFailure.invitation }
         return link
     }
 

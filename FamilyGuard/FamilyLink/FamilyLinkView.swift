@@ -242,6 +242,7 @@ private struct DeviceRow: View {
     }
 
     private func status(_ state: LinkState) -> String {
+        if state.needsRecoverySetup { return tr("Нужен новый резервный код", "New recovery code required") }
         if !state.connected { return tr("Приглашение", "Invited") }
         if state.outbox.pending != nil { return tr("В очереди", "Queued") }
         if state.lastSent?.stamp != state.receipt.stamp { return tr("Ожидаем ответа", "Awaiting reply") }
@@ -261,6 +262,7 @@ private struct DeviceForm: View {
     @State private var code = ""
     @State private var releaseTarget: LinkState?
     @State private var confirmJoin = false
+    @State private var showRecovery = false
 
     private func tr(_ ru: String, _ en: String) -> String { language.tr(ru, en) }
 
@@ -272,6 +274,9 @@ private struct DeviceForm: View {
                     invitation(state)
                 } else if role == .parent {
                     if state.latest?.disconnect != true {
+                        recoverySection(state)
+                    }
+                    if state.latest?.disconnect != true && !state.needsRecoverySetup {
                         Section {
                             NavigationLink {
                                 LinkedQuestsView(link: link, pair: state.identity.pair, role: .parent, name: name)
@@ -290,10 +295,13 @@ private struct DeviceForm: View {
                             } else {
                                 Text(tr("Ожидаем снятия правил на iPhone ребёнка.", "Waiting for the child’s iPhone to remove rules."))
                             }
-                        } else if state.outbox.pending == nil {
+                        } else if state.outbox.pending == nil && !state.needsRecoverySetup {
                             Button(tr("Отключить устройство", "Disconnect device"), role: .destructive) { releaseTarget = state }
                         }
                     }
+                } else if state.needsRecoverySetup {
+                    Text(tr("Попросите опекуна создать новый резервный код. До этого правила приостановлены.",
+                            "Ask your guardian to set a new recovery code. Rules are paused until then."))
                 } else if state.receipt.result == .released {
                     Text(tr("После отключения у опекуна заверши отключение здесь.", "Finish here once the guardian has disconnected."))
                     Button(tr("Завершить отключение", "Finish disconnecting")) { Task { await link.finish(pair: state.identity.pair) } }
@@ -329,6 +337,35 @@ private struct DeviceForm: View {
         }
     }
 
+    private func recoverySection(_ state: LinkState) -> some View {
+        Section(tr("Аварийное восстановление", "Emergency recovery")) {
+            if let date = state.receipt.recoveredAt {
+                Label(tr("Прежняя связь отключена — ", "Previous link disconnected — ") + date.formatted(),
+                      systemImage: "exclamationmark.shield")
+            }
+            if state.needsRecoverySetup {
+                Text(tr("Для возобновления управления создайте новый код и дождитесь подтверждения.",
+                        "Create a new code and wait for confirmation to resume management."))
+            }
+            if state.recoveryConfirmed {
+                Label(tr("Код подтверждён iPhone ребёнка", "Code confirmed by child’s iPhone"), systemImage: "checkmark.shield")
+            } else if state.latest?.recovery != nil {
+                Text(tr("Подтверждения ещё нет. Обновите FamilyGuard на обоих iPhone и проверьте связь.",
+                        "Not confirmed yet. Update FamilyGuard on both phones and refresh the connection."))
+            } else {
+                Text(tr("Резервный код не настроен", "Recovery code not set up"))
+            }
+            Button(state.latest?.recovery == nil ? tr("Создать резервный код", "Create recovery code")
+                                                  : tr("Заменить резервный код", "Replace recovery code")) {
+                showRecovery = true
+            }
+            .disabled(state.outbox.pending != nil)
+            .sheet(isPresented: $showRecovery) {
+                RecoverySetupSheet(link: link, pair: state.identity.pair)
+            }
+        }
+    }
+
     private var setup: some View {
         Section {
             Text(role == .parent
@@ -355,10 +392,14 @@ private struct DeviceForm: View {
             Text(role == .parent
                  ? tr("Передайте код на iPhone ребёнка. В разделе «Связь с опекуном» введите его и получите ответный код.", "Send this code to the child’s iPhone. Enter it in Guardian connection to get the return code.")
                  : tr("Передайте ответный код опекуну. После отправки первого правила нажмите «Обновить».", "Give this return code to your guardian. Refresh after they send the first rule."))
-            ShareLink(item: state.code) { Label(tr("Поделиться кодом", "Share code"), systemImage: "square.and.arrow.up") }
-            Button(tr("Скопировать код", "Copy code")) {
-                UIPasteboard.general.setItems([["public.utf8-plain-text": state.code]],
-                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+            if role == .child && state.dirty {
+                Text(tr("Нажмите «Обновить» перед передачей ответного кода.", "Refresh before sharing the return code."))
+            } else {
+                ShareLink(item: state.code) { Label(tr("Поделиться кодом", "Share code"), systemImage: "square.and.arrow.up") }
+                Button(tr("Скопировать код", "Copy code")) {
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": state.code]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+                }
             }
             if role == .parent {
                 codeField
@@ -398,6 +439,9 @@ private struct DeviceForm: View {
     }
 
     private func summary(_ state: LinkState) -> String {
+        if state.needsRecoverySetup && state.connected {
+            return tr("После восстановления правила приостановлены.", "Rules paused after recovery.")
+        }
         if let applying = state.installing, applying.stamp != state.receipt.stamp {
             return tr("Применение правил прервано. Обновите связь.", "Rule installation was interrupted. Refresh the connection.")
         }

@@ -21,6 +21,17 @@ struct LinkStamp: Codable, Equatable {
     }
 }
 
+// The code stays with the guardian. Only the per-pair verifier travels in a policy.
+struct RecoveryVerifier: Codable, Equatable {
+    let pair: UUID
+    let id: UUID
+    let tag: Data
+
+    func validate(for expected: UUID) throws {
+        guard pair == expected, tag.count == 32 else { throw LinkFailure.conflict }
+    }
+}
+
 struct LinkReceipt: Codable, Equatable {
     enum Result: String, Codable { case ready, installed, permissionRequired, failed, released }
     let pair: UUID
@@ -31,6 +42,8 @@ struct LinkReceipt: Codable, Equatable {
     var sequence: Int?
     // nil means a client that has not yet announced quest support.
     var submittedQuests: [UUID]?
+    var recoveryID: UUID?
+    var recoveredAt: Date?
 
     mutating func submit(_ id: UUID, for message: LinkEnvelope) throws {
         guard confirms(message.stamp), !message.disconnect,
@@ -107,6 +120,7 @@ struct LinkEnvelope: Codable, Equatable {
     let disconnect: Bool
     let handledRequest: UUID?
     var quests: QuestBoard?
+    var recovery: RecoveryVerifier?
 }
 
 // The receiver can retry a failed installation, but it must never apply an
@@ -120,6 +134,7 @@ extension LinkReceipt {
             throw LinkFailure.conflict
         }
         try message.quests?.validate(for: pair)
+        try message.recovery?.validate(for: pair)
         let fresh = try message.stamp.delivery(for: pair, after: installed)
         if let seen = stamp { _ = try message.stamp.delivery(for: pair, after: seen) }
         if result == .released {
@@ -142,6 +157,7 @@ extension LinkReceipt {
             do {
                 try apply()
                 installed = message.stamp
+                recoveryID = message.disconnect ? nil : message.recovery?.id
                 result = message.disconnect ? .released : .installed
                 if message.handledRequest == request || message.disconnect { request = nil }
             } catch LinkFailure.authorization { result = .permissionRequired }
@@ -215,6 +231,9 @@ struct GuardianSync {
                   !(incoming.result == .installed && expected?.disconnect == true) else {
                 throw LinkFailure.conflict
             }
+            if incoming.result == .installed, let id = incoming.recoveryID,
+               id != expected?.recovery?.id { throw LinkFailure.conflict }
+            if let event = receipt.recoveredAt, incoming.recoveredAt != event { throw LinkFailure.conflict }
             updated.receipt = incoming
             updated.reportedAt = modifiedAt
         }

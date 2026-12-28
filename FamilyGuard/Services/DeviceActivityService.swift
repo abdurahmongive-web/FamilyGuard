@@ -211,6 +211,7 @@ final class DeviceActivityService: ObservableObject {
     // Restart only missing activities, so a foreground refresh never resets
     // the accumulated use of another daily limit.
     func restoreMissingMonitoring() {
+        guard !RecoveryBarrier.paused else { return }
         refreshActiveMonitorings()
         let storage = AppGroupStorage.shared
         guard storage.isAppGroupAvailable, FamilyControlsService.shared.isAuthorized,

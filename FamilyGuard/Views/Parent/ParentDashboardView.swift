@@ -138,7 +138,7 @@ public struct ParentDashboardView: View {
                                 icon: "slider.horizontal.3",
                                 color: .purple,
                                 title: localizationManager.tr("Безопасность и опции", "Security & Options"),
-                                subtitle: localizationManager.tr("PIN-коды, Мастер-PIN, фокус, серии", "PINs, Master PIN, focus, streaks")
+                                subtitle: localizationManager.tr("PIN-коды, восстановление, фокус, серии", "PINs, recovery, focus, streaks")
                             )
                         }
                         

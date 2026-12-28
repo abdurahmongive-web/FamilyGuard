@@ -43,6 +43,7 @@ public final class ManagedSettingsService: ObservableObject {
     // MARK: - Foreground / Storage Sync
     
     public func refreshFromStorage() {
+        guard !RecoveryBarrier.paused else { return }
         self.isBlockNowActive = AppGroupStorage.shared.isBlockNowActive()
         self.isChildProtectionActive = AppGroupStorage.shared.isChildProtectionEnabled()
         self.isBedtimeSuspendedTonight = AppGroupStorage.shared.isBedtimeSuspendedTonight()
@@ -232,6 +233,7 @@ public final class ManagedSettingsService: ObservableObject {
 
     /// Синхронизирует dailyLimitStore после изменения, отключения или удаления лимита
     public func syncDailyLimitStoreAfterRuleChange() {
+        guard !RecoveryBarrier.paused else { return }
         let storage = AppGroupStorage.shared
         let policy = storage.restrictionPolicy
         let enforced = policy.dailyRules(storage.loadLimits(), prune: true)
@@ -245,6 +247,7 @@ public final class ManagedSettingsService: ObservableObject {
     }
 
     public func syncScheduleStoreAfterRuleChange() {
+        guard !RecoveryBarrier.paused else { return }
         let policy = AppGroupStorage.shared.restrictionPolicy
         let schedules = loadAndDisableExpiredSchedules(at: policy.now)
         isBedtimeSuspendedTonight = policy.bedtimeSuspended

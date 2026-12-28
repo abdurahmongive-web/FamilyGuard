@@ -7,7 +7,7 @@ struct SimulatorLinkView: View {
     @State private var status = "Waiting"
     @State private var sent: LinkEnvelope?
     @State private var confirmed: LinkReceipt?
-    private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer"]
+    private let names = ["limit", "schedule", "block", "unblock", "bonus", "request", "answer", "recovery"]
     private let pair = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private var directory: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     private var command: URL { directory.appendingPathComponent("link-command.json") }
@@ -45,6 +45,7 @@ struct SimulatorLinkView: View {
         if let sent, confirmed?.stamp != sent.stamp, let data = try? Data(contentsOf: receipt) {
             let reply = try decoder.decode(LinkReceipt.self, from: data)
             if try reply.accepts(for: pair, sent: sent.stamp, after: confirmed), reply.confirms(sent.stamp) {
+                guard reply.recoveryID == sent.recovery?.id else { throw LinkFailure.conflict }
                 try data.write(to: directory.appendingPathComponent("confirmed.json"), options: .atomic)
                 confirmed = reply
                 status = "Child confirmed revision \(sent.stamp.revision)"
@@ -73,6 +74,9 @@ struct SimulatorLinkView: View {
         var queue = LinkOutbox(previous: sent?.stamp)
         try queue.enqueue(pair: pair, rules: JSONEncoder().encode(policy), disconnect: false,
                           request: step == 7 ? confirmed?.request : nil)
+        if step == 8 {
+            queue.pending?.recovery = try RecoveryCode(pair: pair).verifier
+        }
         guard let next = queue.pending, try queue.needsWrite(over: sent) else { throw LinkFailure.conflict }
         try JSONEncoder().encode(next).write(to: command, options: .atomic)
         sent = next
