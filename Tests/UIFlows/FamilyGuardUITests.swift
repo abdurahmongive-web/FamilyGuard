@@ -42,7 +42,10 @@ final class FamilyGuardUITests: XCTestCase {
         // The keyboard can cover the lower Form rows on a compact simulator.
         app.swipeUp()
         let custom = app.switches["customRewardToggle"]
-        tap(custom, "custom minutes")
+        XCTAssertTrue(custom.waitForExistence(timeout: 15), "Missing custom minutes toggle")
+        XCTAssertTrue(custom.isHittable, "Custom minutes toggle is obscured")
+        // Tap the control itself; a centered tap can land on its Form label.
+        custom.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(custom.value as? String, "1")
         app.swipeUp()
         let minutes = app.textFields["customRewardMinutes"]
