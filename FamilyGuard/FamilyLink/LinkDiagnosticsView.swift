@@ -26,8 +26,7 @@ extension LocalPolicyCheck {
             storage.isBlockNowActive() == (rules.block != nil) && storage.loadBlockSelection() == rules.block &&
             BonusWindow.activeDeadline(storage.getBonusTimeExpiration(), now: now) == bonus &&
             !storage.isDailyLimitSuspendedToday() && !storage.isBedtimeSuspendedTonight()
-        var expected = Set(rules.limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" })
-        expected.formUnion(current.filter(\.isEnabled).map { $0.activityName.rawValue })
+        var expected = RestrictionPolicy.ruleMonitors(limits: rules.limits, schedules: current, at: now)
         if bonus != nil { expected.insert(DeviceActivityName.bonusExpiration.rawValue) }
         let active = Set(DeviceActivityCenter().activities.map { $0.rawValue })
         return compare(settingsMatch: matches, expected: expected, active: active)

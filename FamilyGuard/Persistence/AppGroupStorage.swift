@@ -21,12 +21,9 @@ final class AppGroupStorage {
         let hasGroupContainer = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: AppConstants.appGroupID
         ) != nil
-        self.isAppGroupAvailable = hasGroupContainer
-        if hasGroupContainer, let groupDefaults = UserDefaults(suiteName: AppConstants.appGroupID) {
-            self.sharedDefaults = groupDefaults
-        } else {
-            self.sharedDefaults = .standard
-        }
+        let group = hasGroupContainer ? UserDefaults(suiteName: AppConstants.appGroupID) : nil
+        self.isAppGroupAvailable = group != nil
+        self.sharedDefaults = group ?? .standard
     }
     
     // MARK: - Limits

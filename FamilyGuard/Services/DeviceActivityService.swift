@@ -216,22 +216,23 @@ final class DeviceActivityService: ObservableObject {
         let storage = AppGroupStorage.shared
         guard storage.isAppGroupAvailable, FamilyControlsService.shared.isAuthorized,
               !FamilyLink.shared.blocked else { return }
-        if let child = FamilyLink.shared.archive.entries.first(where: { $0.identity.role == .child }) {
-            guard child.installing == nil, child.receipt.result == .installed,
-                  child.installed == child.receipt.stamp else { return }
-            if let limits = storage.checkedLimits(required: true), let schedules = storage.checkedSchedules(required: true) {
-                ManagedSettingsService.shared.protectRuleClock(limits.contains(where: \.isEnabled) ||
-                                                              schedules.contains(where: \.isEnabled))
-            }
+        let child = FamilyLink.shared.archive.entries.first { $0.identity.role == .child }
+        if let child {
+            guard storage.loadUserRole() == UserRole.child.rawValue,
+                  LinkDelivery(child) == .acknowledged else { return }
         }
         ManagedSettingsService.shared.restoreManualBlockIfNeeded()
-        let existing = Set(activeMonitorings)
-        for limit in storage.loadLimits() where limit.isEnabled &&
-            !existing.contains("com.familyguard.limit.\(limit.id.uuidString)") {
+        let limits = storage.checkedLimits(required: child != nil)
+        let schedules = storage.checkedSchedules(required: child != nil)
+        let expected = RestrictionPolicy.ruleMonitors(limits: limits ?? [], schedules: schedules ?? [], at: Date())
+        if child != nil, limits != nil, schedules != nil {
+            ManagedSettingsService.shared.protectRuleClock(!expected.isEmpty)
+        }
+        let missing = expected.subtracting(activeMonitorings)
+        for limit in limits ?? [] where missing.contains("com.familyguard.limit.\(limit.id.uuidString)") {
             startDailyLimitMonitoring(for: limit)
         }
-        for schedule in storage.loadSchedules() where schedule.isEnabled &&
-            !schedule.isExpiredOneTime() && !existing.contains(schedule.activityName.rawValue) {
+        for schedule in schedules ?? [] where missing.contains(schedule.activityName.rawValue) {
             startScheduleMonitoring(for: schedule)
         }
     }

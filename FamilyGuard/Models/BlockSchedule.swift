@@ -185,9 +185,17 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
 
     /// Длительность расписания в минутах (с учётом перехода через полночь).
     var durationMinutes: Int {
+        guard Self.validClock(startHour, startMinute, endHour, endMinute) else { return 0 }
         let startTotal = startHour * 60 + startMinute
         let endTotal = endHour * 60 + endMinute
         return (endTotal - startTotal + 1440) % 1440
+    }
+
+    // A decoded integer can be outside the clock's range. Validate before
+    // doing arithmetic, including on legacy one-time schedules.
+    private static func validClock(_ h1: Int, _ m1: Int, _ h2: Int, _ m2: Int) -> Bool {
+        (0...23).contains(h1) && (0...59).contains(m1) &&
+        (0...23).contains(h2) && (0...59).contains(m2)
     }
 
     /// Apple DeviceActivitySchedule требует ненулевой интервал минимум 15 минут.
@@ -289,7 +297,7 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
 
     /// Возвращает ближайшую дату старта расписания после указанного момента времени.
     func nextStartDate(after date: Date = Date(), calendar: Calendar = .current) -> Date? {
-        guard isEnabled, !isExpiredOneTime(at: date) else { return nil }
+        guard isEnabled, isValidInterval, !isExpiredOneTime(at: date) else { return nil }
 
         if !repeats {
             guard let window = oneTimeWindow(forEndDate: effectiveOneTimeEndDate, calendar: calendar) else {
@@ -317,6 +325,7 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         relativeTo referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> (start: Date, end: Date)? {
+        guard validClock(startHour, startMinute, endHour, endMinute) else { return nil }
         let startTotal = startHour * 60 + startMinute
         let endTotal = endHour * 60 + endMinute
         let duration = (endTotal - startTotal + 1440) % 1440
@@ -351,7 +360,8 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         guard let startDay = calendar.date(byAdding: .day, value: startDayOffset, to: todayMidnight),
               let endDay = calendar.date(byAdding: .day, value: endDayOffset, to: todayMidnight),
               let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: startDay),
-              let end = calendar.date(bySettingHour: endHour, minute: endMinute, second: 0, of: endDay) else {
+              let end = calendar.date(bySettingHour: endHour, minute: endMinute, second: 0, of: endDay),
+              start < end else {
             return nil
         }
         return (start, end)
@@ -361,7 +371,7 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         forEndDate endDate: Date?,
         calendar: Calendar = .current
     ) -> (start: Date, end: Date)? {
-        guard let endDate else { return nil }
+        guard let endDate, isValidInterval else { return nil }
         if let start = oneTimeStartDate {
             guard start < endDate else { return nil }
             return (start, endDate)
@@ -371,7 +381,8 @@ struct BlockSchedule: Codable, Identifiable, Equatable {
         let endDayMidnight = calendar.startOfDay(for: endDate)
         let startDayOffset = startTotal > endTotal ? -1 : 0
         guard let startDay = calendar.date(byAdding: .day, value: startDayOffset, to: endDayMidnight),
-              let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: startDay) else {
+              let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: startDay),
+              start < endDate else {
             return nil
         }
         return (start, endDate)

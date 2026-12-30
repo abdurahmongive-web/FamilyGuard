@@ -47,6 +47,12 @@ public final class ManagedSettingsService: ObservableObject {
         FamilyLink.shared.archive.entry(for: nil)?.installed != nil
     }
 
+    // Local fallback defaults cannot describe the shields shared with extensions.
+    private var canRefreshRestrictions: Bool {
+        AppGroupStorage.shared.isAppGroupAvailable && !FamilyLink.shared.blocked &&
+        !RecoveryBarrier.paused && FamilyLink.shared.archive.recovery == nil
+    }
+
     public func refreshFromStorage() {
         guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
         self.isBlockNowActive = AppGroupStorage.shared.isBlockNowActive()
@@ -56,6 +62,7 @@ public final class ManagedSettingsService: ObservableObject {
         self.isDailyLimitReachedToday = AppGroupStorage.shared.isDailyLimitReachedToday() || !AppGroupStorage.shared.loadReachedLimitIDs().isEmpty
         self.isStudyFocusActive = AppGroupStorage.shared.loadParentalSettings().isStudyFocusEnabled
         
+        guard canRefreshRestrictions else { return }
         syncBonusTimeState()
         syncDailyLimitStoreAfterRuleChange()
         syncScheduleStoreAfterRuleChange()
@@ -76,11 +83,17 @@ public final class ManagedSettingsService: ObservableObject {
         }
         
         let remainingSeconds = expiration.timeIntervalSinceNow
+        guard let remainingMins = Int(exactly: ceil(remainingSeconds / 60.0)) else {
+            bonusTimerTask?.cancel()
+            bonusTimerTask = nil
+            bonusTimeRemainingMinutes = 0
+            AppGroupStorage.shared.setBonusTimeExpiration(nil)
+            return
+        }
         if remainingSeconds <= 0 {
             reapplyLimitAfterBonus(expected: expiration)
         } else {
-            let remainingMins = max(1, Int(ceil(remainingSeconds / 60.0)))
-            bonusTimeRemainingMinutes = remainingMins
+            bonusTimeRemainingMinutes = max(1, remainingMins)
             scheduleBonusExpirationTask(until: expiration)
             if !DeviceActivityCenter().activities.contains(.bonusExpiration) {
                 do { try scheduleBonusExpiration(until: expiration) }
@@ -99,7 +112,8 @@ public final class ManagedSettingsService: ObservableObject {
                     self.reapplyLimitAfterBonus(expected: expireDate)
                     return
                 }
-                self.bonusTimeRemainingMinutes = max(1, Int(ceil(remaining / 60.0)))
+                guard let minutes = Int(exactly: ceil(remaining / 60.0)) else { return }
+                self.bonusTimeRemainingMinutes = max(1, minutes)
                 let step = min(remaining, 15.0)
                 try? await Task.sleep(nanoseconds: UInt64(max(step, 0.5) * 1_000_000_000))
             }
@@ -238,7 +252,7 @@ public final class ManagedSettingsService: ObservableObject {
 
     /// Синхронизирует dailyLimitStore после изменения, отключения или удаления лимита
     public func syncDailyLimitStoreAfterRuleChange() {
-        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
+        guard canRefreshRestrictions else { return }
         let storage = AppGroupStorage.shared
         let policy = storage.restrictionPolicy
         guard let limits = storage.checkedLimits(required: remoteRulesExpected) else { return }
@@ -253,7 +267,7 @@ public final class ManagedSettingsService: ObservableObject {
     }
 
     public func syncScheduleStoreAfterRuleChange() {
-        guard !RecoveryBarrier.paused, FamilyLink.shared.archive.recovery == nil else { return }
+        guard canRefreshRestrictions else { return }
         let policy = AppGroupStorage.shared.restrictionPolicy
         guard let saved = AppGroupStorage.shared.checkedSchedules(required: remoteRulesExpected) else { return }
         let schedules = loadAndDisableExpiredSchedules(saved, at: policy.now)

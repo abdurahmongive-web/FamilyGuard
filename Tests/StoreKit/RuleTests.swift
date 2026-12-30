@@ -1,5 +1,6 @@
 import XCTest
 import FamilyControls
+import DeviceActivity
 
 final class RuleTests: XCTestCase {
     func testOvernightScheduleAndOneTimeExpiry() throws {
@@ -19,6 +20,64 @@ final class RuleTests: XCTestCase {
         XCTAssertTrue(restored.isCurrentlyActive(at: try date(11, 2)))
         XCTAssertFalse(restored.isCurrentlyActive(at: try date(11, 23)))
         XCTAssertNil(restored.nextStartDate(after: try date(11, 7)))
+    }
+
+    func testInvalidSavedClockAndLimitDoNotBecomeAnEmptyPolicy() throws {
+        try withRules { store, cal, now in
+            var bad = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())
+            bad.startHour = Int.max
+            bad.endMinute = Int.min
+            XCTAssertEqual(bad.durationMinutes, 0)
+            XCTAssertFalse(bad.isCurrentlyActive(at: now, calendar: cal))
+            XCTAssertNil(bad.nextStartDate(after: now, calendar: cal))
+            bad.repeats = false
+            bad.setOneTimeWindow(at: now, calendar: cal)
+            XCTAssertNil(bad.oneTimeEndDate)
+            let key = StorageKeys.schedulesConfiguration
+            store.set(try PropertyListEncoder().encode([bad]), forKey: key)
+            XCTAssertNil(RestrictionPolicy.readRules(key, from: store, as: [BlockSchedule].self, required: true))
+            let invalid = AppLimit(name: "Invalid", minutesPerDay: -1, selection: FamilyActivitySelection())
+            store.set(try PropertyListEncoder().encode([invalid]), forKey: StorageKeys.limitsConfiguration)
+            XCTAssertNil(RestrictionPolicy.readRules(StorageKeys.limitsConfiguration, from: store,
+                                                     as: [AppLimit].self, required: true))
+        }
+    }
+
+    func testRestartOnlySchedulesMissingActiveRules() throws {
+        try withRules { store, cal, now in
+            let enabled = AppLimit(name: "Active", minutesPerDay: 30, selection: FamilyActivitySelection())
+            let disabled = AppLimit(name: "Off", minutesPerDay: 30, selection: FamilyActivitySelection(), isEnabled: false)
+            let night = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())
+            var once = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())
+            once.repeats = false
+            once.setOneTimeWindow(at: now, calendar: cal)
+            let tomorrow = try XCTUnwrap(once.oneTimeEndDate)
+            store.set(try PropertyListEncoder().encode([night, once]), forKey: StorageKeys.schedulesConfiguration)
+            let saved = try XCTUnwrap(RestrictionPolicy.readRules(StorageKeys.schedulesConfiguration, from: store,
+                                                                  as: [BlockSchedule].self, required: true))
+            let expected = RestrictionPolicy.ruleMonitors(limits: [enabled, disabled], schedules: saved, at: tomorrow)
+            let running = "com.familyguard.limit.\(enabled.id.uuidString)"
+            XCTAssertEqual(expected, Set([running, night.activityName.rawValue]))
+            XCTAssertEqual(expected.subtracting([running, "other"]), [night.activityName.rawValue])
+            XCTAssertTrue(expected.subtracting(expected).isEmpty)
+        }
+    }
+
+    func testMidnightInNewTimeZoneDoesNotReviveDailyException() throws {
+        try withRules { store, cal, now in
+            let old = RestrictionPolicy(store, now: now, calendar: cal)
+            old.stamp(StorageKeys.dailyLimitSuspendedDate, active: true)
+            store.set(true, forKey: StorageKeys.isDailyLimitSuspendedToday)
+            XCTAssertTrue(old.dailySuspended)
+            var ahead = cal
+            ahead.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 3 * 3600))
+            let next = RestrictionPolicy(store, now: now, calendar: ahead)
+            XCTAssertFalse(next.dailySuspended)
+            let limit = AppLimit(name: "Active", minutesPerDay: 15, selection: FamilyActivitySelection())
+            XCTAssertEqual(next.dailyRules([limit], threshold: limit.id.uuidString), [limit])
+            XCTAssertFalse(RestrictionPolicy(store, now: now, calendar: cal).dailySuspended)
+            XCTAssertTrue(next.activeSchedules([BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())]).count == 1)
+        }
     }
 
     func testSelectionAndIntervalBounds() {

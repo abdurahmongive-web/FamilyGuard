@@ -36,9 +36,10 @@ struct RemoteRules: Codable {
         let settings = ManagedSettingsService.shared
         let oldLimits = storage.loadLimits()
         let oldSchedules = storage.loadSchedules()
-        let activeSchedules = schedules.filter { !$0.isExpiredOneTime() }
+        let now = Date()
+        let activeSchedules = schedules.filter { !$0.isExpiredOneTime(at: now) }
         let oldBonus = storage.getBonusTimeExpiration()
-        let activeBonus = BonusWindow.activeDeadline(bonusUntil, now: Date())
+        let activeBonus = BonusWindow.activeDeadline(bonusUntil, now: now)
         monitor.refreshActiveMonitorings()
         let active = Set(monitor.activeMonitorings)
         let changedLimits = limits.filter { rule in
@@ -57,8 +58,7 @@ struct RemoteRules: Codable {
                 $0.warningMinutesBefore == rule.warningMinutesBefore &&
                 $0.oneTimeStartDate == rule.oneTimeStartDate && $0.oneTimeEndDate == rule.oneTimeEndDate }
         }
-        var requested = Set(limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" })
-        requested.formUnion(activeSchedules.filter(\.isEnabled).map { $0.activityName.rawValue })
+        var requested = RestrictionPolicy.ruleMonitors(limits: limits, schedules: activeSchedules, at: now)
         if activeBonus != nil { requested.insert(DeviceActivityName.bonusExpiration.rawValue) }
         let retire = RestrictionPolicy.retireBeforeInstalling(active: active, requested: requested)
         storage.saveLimits(limits)

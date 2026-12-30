@@ -1,9 +1,18 @@
 import Foundation
+import DeviceActivity
 
 // Shared by the application and DeviceActivityMonitor. A callback only asks
 // for a fresh evaluation. Its order is not evidence that a rule is active.
 struct RestrictionPolicy {
     static let monitorCapacity = 20
+
+    static func ruleMonitors(limits: [AppLimit], schedules: [BlockSchedule], at now: Date) -> Set<String> {
+        var names = Set(limits.filter(\.isEnabled).map { "com.familyguard.limit.\($0.id.uuidString)" })
+        for schedule in schedules where schedule.isEnabled && !schedule.isExpiredOneTime(at: now) {
+            names.insert(schedule.activityName.rawValue)
+        }
+        return names
+    }
 
     // Reserve room for a replacement without stopping unrelated monitors.
     static func retireBeforeInstalling(active: Set<String>, requested: Set<String>) -> Set<String> {
@@ -21,6 +30,15 @@ struct RestrictionPolicy {
         guard let value = defaults.object(forKey: key) else { return required ? nil : [] }
         guard let data = value as? Data, let rules = try? PropertyListDecoder().decode(type, from: data),
               Set(rules.map(\.id)).count == rules.count else { return nil }
+        // Don't turn a malformed configuration into an empty rule set.
+        // Both the app and the monitor must leave the existing shield intact.
+        if let schedules = rules as? [BlockSchedule] {
+            guard schedules.allSatisfy({ $0.isValidInterval && (0...1440).contains($0.warningMinutesBefore) })
+            else { return nil }
+        }
+        if let limits = rules as? [AppLimit] {
+            guard limits.allSatisfy({ (1...1440).contains($0.minutesPerDay) }) else { return nil }
+        }
         return rules
     }
 

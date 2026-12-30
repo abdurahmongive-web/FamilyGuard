@@ -14,7 +14,11 @@ import UserNotifications
 public final class FamilyGuardMonitor: DeviceActivityMonitor {
     private let dailyLimitStore = ManagedSettingsStore(named: .dailyLimit)
     private let scheduleStore = ManagedSettingsStore(named: .schedule)
-    private let defaults = UserDefaults(suiteName: AppConstants.appGroupID)
+    private let defaults: UserDefaults? = {
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.appGroupID) != nil
+        else { return nil }
+        return UserDefaults(suiteName: AppConstants.appGroupID)
+    }()
 
     // An old end callback can arrive after a schedule was edited or a bonus
     // extended. Never edit the rules or clear a deadline from a callback.

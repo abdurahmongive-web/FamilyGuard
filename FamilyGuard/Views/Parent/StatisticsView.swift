@@ -96,6 +96,8 @@ struct StatisticsView: View {
             }
         }
         .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in refresh() }
         .onChange(of: scenePhase) { if $0 == .active { refresh() } }
         .onChange(of: familyControlsService.authorizationStatus) { _ in refresh() }
     }

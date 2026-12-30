@@ -10,6 +10,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check app and extension configuration
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fg-preflight"
+          "$RUNNER_TEMP/fg-preflight/bin/python" -m pip install --only-binary=:all: PyYAML==6.0.3
+          "$RUNNER_TEMP/fg-preflight/bin/python" Tests/DeviceReadiness/check.py
+          "$RUNNER_TEMP/fg-preflight/bin/python" Tests/DeviceReadiness/test_check.py
       - name: Check application syntax
         run: find FamilyGuard -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - name: Check conflict and recovery handling
@@ -65,6 +71,8 @@ jobs:
         run: |
           xcodegen generate
           xcodebuild build -quiet -project FamilyGuard.xcodeproj -scheme FamilyGuard -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/FamilyGuardDevice" CODE_SIGNING_ALLOWED=NO
+      - name: Check compiled iPhone bundle and embedded extensions
+        run: python3 Tests/DeviceReadiness/check.py --app "$RUNNER_TEMP/FamilyGuardDevice/Build/Products/Debug-iphoneos/FamilyGuard.app"
       - name: Check rule timing, limits, bonuses and StoreKit lifecycle
         working-directory: Tests/StoreKit
         run: |
@@ -84,4 +92,4 @@ jobs:
             grep -Ei 'error:|invalid product|^.*StoreHost.*(Error|failed)|exception' "$RUNNER_TEMP/store.log" | tail -n 6 | cut -c 1-450 | sed 's/^/::error::/' || true
             exit 1
           fi
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); print(result["passedTests"], "passed,", result["failedTests"], "failed"); assert result["passedTests"] >= 12 and result["failedTests"] == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/StoreKit.xcresult" | python3 -c 'import json,sys; result=json.load(sys.stdin); print(result["passedTests"], "passed,", result["failedTests"], "failed"); assert result["passedTests"] >= 15 and result["failedTests"] == 0'
