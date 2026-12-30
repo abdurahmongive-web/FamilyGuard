@@ -323,7 +323,10 @@ private struct DeviceForm: View {
             } else {
                 Text(tr("На этом iPhone выбрана другая роль.", "This iPhone is linked in another role."))
             }
-            if let error = link.failure { Text(message(error)).foregroundStyle(.red) }
+            if let error = link.failure { Text(error.guidance(tr)).foregroundStyle(.red) }
+            if link.state == nil {
+                Section { diagnostics }
+            }
             if link.working { ProgressView() }
         }
         .disabled(link.working)
@@ -418,6 +421,15 @@ private struct DeviceForm: View {
         }
     }
 
+    private var diagnostics: some View {
+        NavigationLink {
+            LinkDiagnosticsView(link: link, role: role)
+        } label: {
+            Label(tr("Диагностика связи", "Connection diagnostics"), systemImage: "waveform.path.ecg")
+        }
+        .accessibilityIdentifier("openLinkDiagnostics")
+    }
+
     private func status(_ state: LinkState) -> some View {
         Section {
             Label(tr("Связь", "Link") + " · " + String(state.identity.pair.uuidString.prefix(8)), systemImage: "link")
@@ -438,6 +450,7 @@ private struct DeviceForm: View {
                 Text(tr("Последняя проверка iCloud — ", "Last iCloud check — ") + date.formatted()).font(.caption)
             }
             if link.backgroundUnavailable { Text(tr("Откройте приложение на обоих телефонах для обновления.", "Open the app on both phones to refresh.")) }
+            diagnostics
             if role == .child || state.connected {
                 Button(tr("Обновить", "Refresh")) { Task { await link.refresh() } }
             }
@@ -470,9 +483,11 @@ private struct DeviceForm: View {
         case .released: return tr("Удалённые правила сняты", "Remote rules removed")
         }
     }
+}
 
-    private func message(_ error: LinkFailure) -> String {
-        switch error {
+extension LinkFailure {
+    func guidance(_ tr: (String, String) -> String) -> String {
+        switch self {
         case .account: return tr("Войдите в исходную учётную запись iCloud.", "Sign in to the original iCloud account.")
         case .rewardLimit: return tr("Суммарная пауза не может превышать 24 часа.", "The total pause cannot exceed 24 hours.")
         case .duplicatePeer: return tr("Эта учётная запись iCloud уже связана с другим профилем.", "This iCloud account is already linked to another profile.")

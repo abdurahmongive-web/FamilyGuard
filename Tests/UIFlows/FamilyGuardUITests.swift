@@ -66,6 +66,26 @@ final class FamilyGuardUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Моё время"].waitForExistence(timeout: 10))
     }
 
+    func testDiagnosticsBeforePairing() {
+        continueAfterFailure = false
+        let app = launch("child")
+        let connection = app.buttons["openChildConnection"]
+        if connection.waitForExistence(timeout: 10) && !connection.isHittable { app.swipeUp() }
+        tap(connection, "guardian connection")
+        let diagnostics = app.buttons["openLinkDiagnostics"]
+        if diagnostics.waitForExistence(timeout: 10) && !diagnostics.isHittable { app.swipeUp() }
+        tap(diagnostics, "diagnostics")
+        XCTAssertTrue(app.navigationBars["Диагностика связи"].waitForExistence(timeout: 15))
+        let pair = app.descendants(matching: .any).matching(identifier: "diagnosticPair").firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 10))
+        XCTAssertTrue(pair.label.contains("Устройство не привязано"))
+        tap(app.buttons["repeatDiagnostics"], "repeat account check")
+        let account = app.descendants(matching: .any).matching(identifier: "diagnosticAccount").firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10))
+        XCTAssertTrue(account.label.contains("Проверка iCloud доступна на iPhone"))
+        XCTAssertFalse(app.textFields["Адрес iCloud"].exists)
+    }
+
     func testOfflineRecoveryAcrossRelaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

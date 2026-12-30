@@ -10,6 +10,7 @@ on:
       - FamilyGuard/App/FamilyGuardApp.swift
       - FamilyGuard/Views/**
       - FamilyGuard/FamilyLink/FamilyLinkView.swift
+      - FamilyGuard/FamilyLink/LinkDiagnostics*.swift
       - project.yml
 jobs:
   ui:
@@ -32,7 +33,7 @@ jobs:
             tail -n 30 "$RUNNER_TEMP/ui.log"
             exit 1
           }
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/UIFlows.xcresult" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "UI tests passed,", r["failedTests"], "failed"); assert r["passedTests"] >= 5 and r["failedTests"] == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/UIFlows.xcresult" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["passedTests"], "UI tests passed,", r["failedTests"], "failed"); assert r["passedTests"] >= 6 and r["failedTests"] == 0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

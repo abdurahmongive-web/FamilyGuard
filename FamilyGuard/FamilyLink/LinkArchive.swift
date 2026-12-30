@@ -16,6 +16,8 @@ struct LinkState: Codable, Equatable {
     var lastSent: LinkEnvelope?
     var receipt: LinkReceipt
     var reportedAt: Date?
+    // Local only. Older archives have no reliable start time.
+    var deliveryStartedAt: Date?
     var dirty = false
     var installed: LinkStamp?
     var lastReceived: LinkEnvelope?

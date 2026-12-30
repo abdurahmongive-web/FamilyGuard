@@ -217,8 +217,14 @@ final class DeviceLink: ObservableObject, Identifiable {
     private unowned let family: FamilyLink
     @Published private(set) var state: LinkState?
     @Published private(set) var working = false
-    @Published private(set) var failure: LinkFailure?
-    @Published private(set) var lastCheck: Date?
+    @Published private(set) var journal = LinkJournal()
+    private(set) var observedSince = Date()
+    @Published private(set) var failure: LinkFailure? {
+        didSet { if let failure { journal.record(.error(failure)) } }
+    }
+    @Published private(set) var lastCheck: Date? {
+        didSet { if let lastCheck { journal.record(.synchronized, at: lastCheck) } }
+    }
     @Published private(set) var backgroundUnavailable = false
     private var waitingForRefresh: [CheckedContinuation<Void, Never>] = []
     private var permissionLossPending = false
@@ -242,8 +248,40 @@ final class DeviceLink: ObservableObject, Identifiable {
     }
 
     private func save(_ value: LinkState?) throws {
-        try family.save(value, from: self)
-        state = value
+        var updated = value
+        let now = Date()
+        updated?.trackDelivery(from: state, now: now)
+        try family.save(updated, from: self)
+        if state?.identity != updated?.identity {
+            journal = LinkJournal()
+            observedSince = now
+            lastCheck = nil
+            backgroundUnavailable = false
+        }
+        if let updated, state.map(LinkDelivery.init) != LinkDelivery(updated) {
+            journal.record(.delivery(LinkDelivery(updated)), at: now)
+        }
+        state = updated
+    }
+
+    // Account lookup only. Never subscribe, apply a policy or flush the queue
+    // when the user opens diagnostics.
+    func checkAccount() async -> AccountCheck? {
+        let identity = state?.identity
+        let result: AccountCheck
+        #if targetEnvironment(simulator)
+        result = .simulator
+        #else
+        do {
+            let cloud = try LinkCloud()
+            let account = try await cloud.account()
+            result = identity == nil || identity?.account == account ? .available : .wrongAccount
+        } catch LinkFailure.account { result = .wrongAccount }
+        catch { result = .unavailable }
+        #endif
+        guard !Task.isCancelled, family.current(self), identity == state?.identity else { return nil }
+        journal.record(.account(result))
+        return result
     }
 
     private func perform(_ role: UserRole, _ operation: (LinkCloud) async throws -> Void) async {
@@ -537,7 +575,11 @@ final class DeviceLink: ObservableObject, Identifiable {
             } else if value.installing != nil || value.lastReceived != nil {
                 throw LinkFailure.conflict
             }
-            if value.dirty { try await sendReceipt(value, via: cloud) }
+            // save() also records the local queue time. Send the committed
+            // snapshot so stale callbacks cannot acknowledge a newer reply.
+            if let committed = state, committed.dirty {
+                try await sendReceipt(committed, via: cloud)
+            }
         }
         lastCheck = Date()
     }

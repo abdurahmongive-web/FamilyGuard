@@ -93,6 +93,7 @@ public struct ChildDashboardView: View {
                                        title: localizationManager.tr("Связь с опекуном", "Guardian connection"),
                                        detail: connectionText)
                     }
+                    .accessibilityIdentifier("openChildConnection")
                     .buttonStyle(.plain)
 
                     if family.archive.recovery != nil {
