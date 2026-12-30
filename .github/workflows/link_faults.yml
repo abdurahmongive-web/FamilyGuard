@@ -37,7 +37,8 @@ jobs:
           swiftc FamilyGuard/Services/SubscriptionAccess.swift Tests/Subscription/main.swift -o "$RUNNER_TEMP/plan-tests"
           "$RUNNER_TEMP/plan-tests"
   iphone:
-    runs-on: macos-15-intel
+    # Try the Intel pool on the first retry if Apple Silicon is unavailable.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
