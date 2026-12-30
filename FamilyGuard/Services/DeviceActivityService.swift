@@ -47,7 +47,6 @@ final class DeviceActivityService: ObservableObject {
         }
         
         guard limit.isEnabled else {
-            print("ℹ️ [DeviceActivityService] Лимит '\(limit.name)' отключён, пропускаем")
             return false
         }
         
@@ -107,11 +106,9 @@ final class DeviceActivityService: ObservableObject {
                 events: events
             )
             
-            print("✅ [DeviceActivityService] Мониторинг лимита '\(limit.name)' запущен (\(limit.formattedLimit))")
             refreshActiveMonitorings()
             return true
         } catch {
-            print("❌ [DeviceActivityService] Ошибка запуска мониторинга: \(error)")
             errorMessage = "Failed to start monitoring for '\(limit.name)': \(error.localizedDescription)"
             return false
         }
@@ -121,7 +118,6 @@ final class DeviceActivityService: ObservableObject {
         let activityName = DeviceActivityName("com.familyguard.limit.\(limit.id.uuidString)")
         center.stopMonitoring([activityName])
         
-        print("⏹️ [DeviceActivityService] Мониторинг лимита '\(limit.name)' остановлен")
         refreshActiveMonitorings()
     }
     
@@ -137,7 +133,6 @@ final class DeviceActivityService: ObservableObject {
         }
         
         guard schedule.isEnabled else {
-            print("ℹ️ [DeviceActivityService] Расписание '\(schedule.name)' отключено")
             return false
         }
         
@@ -177,11 +172,9 @@ final class DeviceActivityService: ObservableObject {
                 events: [:]
             )
             
-            print("✅ [DeviceActivityService] Расписание '\(schedule.name)' запущено (\(schedule.formattedTimeRange))")
             refreshActiveMonitorings()
             return true
         } catch {
-            print("❌ [DeviceActivityService] Ошибка запуска расписания: \(error)")
             errorMessage = "Failed to start schedule '\(schedule.name)': \(error.localizedDescription)"
             return false
         }
@@ -190,7 +183,6 @@ final class DeviceActivityService: ObservableObject {
     func stopScheduleMonitoring(for schedule: BlockSchedule) {
         center.stopMonitoring([schedule.activityName])
         
-        print("⏹️ [DeviceActivityService] Расписание '\(schedule.name)' остановлено")
         refreshActiveMonitorings()
     }
     
@@ -198,7 +190,6 @@ final class DeviceActivityService: ObservableObject {
     
     func stopAllMonitoring() {
         center.stopMonitoring()
-        print("⏹️ [DeviceActivityService] ВСЕ мониторинги остановлены")
         refreshActiveMonitorings()
     }
     

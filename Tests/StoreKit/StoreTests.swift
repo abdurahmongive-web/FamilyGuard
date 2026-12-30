@@ -129,9 +129,40 @@ final class StoreTests: XCTestCase {
         defer { storage.unreadable = false; profiles.refreshFromStorage() }
         profiles.refreshFromStorage()
         XCTAssertTrue(profiles.storageError)
+        XCTAssertNil(profiles.activeProfile)
         XCTAssertFalse(profiles.addProfile(name: "Replacement"))
         XCTAssertEqual(storage.profiles, before)
         XCTAssertEqual(profiles.profiles, before)
+        storage.unreadable = false
+        profiles.refreshFromStorage()
+        XCTAssertFalse(profiles.storageError)
+        XCTAssertEqual(profiles.activeProfile?.id, profiles.activeProfileID)
+    }
+
+    @MainActor
+    func testStaleProfileDoesNotSelectAnotherChild() {
+        let storage = AppGroupStorage.shared
+        let profiles = ChildProfileService.shared
+        let saved = storage.profiles
+        let active = storage.active
+        defer {
+            storage.profiles = saved
+            storage.active = active
+            profiles.refreshFromStorage()
+        }
+        let children = [ChildProfile(name: "One"), ChildProfile(name: "Two")]
+        storage.profiles = children
+        let stale = UUID()
+        storage.active = stale
+        profiles.refreshFromStorage()
+        XCTAssertNil(profiles.activeProfile)
+        XCTAssertEqual(storage.active, stale)
+        storage.active = nil
+        profiles.refreshFromStorage()
+        XCTAssertNil(profiles.activeProfile)
+        profiles.selectActiveProfile(id: children[1].id)
+        XCTAssertEqual(profiles.activeProfile, children[1])
+        XCTAssertEqual(storage.active, children[1].id)
     }
 
     @MainActor

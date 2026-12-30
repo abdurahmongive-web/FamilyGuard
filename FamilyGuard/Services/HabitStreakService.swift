@@ -29,6 +29,7 @@ public final class HabitStreakService: ObservableObject {
                 return
             }
             if calendar.isDateInYesterday(lastDate) {
+                guard streak.currentStreakDays < Int.max else { return }
                 streak.currentStreakDays += 1
             } else {
                 streak.currentStreakDays = 1
@@ -53,7 +54,6 @@ public final class HabitStreakService: ObservableObject {
             streak.unlockedBadges.append("week_champion")
         }
         saveStreak()
-        print("🔥 [HabitStreakService] Серия увеличена: \(streak.currentStreakDays) дней!")
     }
     
     public func resetStreak() {

@@ -22,6 +22,23 @@ final class RuleTests: XCTestCase {
         XCTAssertNil(restored.nextStartDate(after: try date(11, 7)))
     }
 
+    func testFailedInstallRestoresUnreadableRulesAndMissingKeys() throws {
+        try withRules { store, cal, now in
+            let limits = StorageKeys.limitsConfiguration
+            let schedules = StorageKeys.schedulesConfiguration
+            let unreadable = Data([0xff, 0x01])
+            store.set(unreadable, forKey: limits)
+            store.removeObject(forKey: schedules)
+            let backup = RestrictionPolicy(store, now: now, calendar: cal).backupRules()
+            store.set(try PropertyListEncoder().encode([AppLimit]()), forKey: limits)
+            store.set(try PropertyListEncoder().encode([BlockSchedule]()), forKey: schedules)
+            backup.restore()
+            XCTAssertEqual(store.data(forKey: limits), unreadable)
+            XCTAssertNil(store.object(forKey: schedules))
+            XCTAssertNil(RestrictionPolicy.readRules(limits, from: store, as: [AppLimit].self, required: false))
+        }
+    }
+
     func testInvalidSavedClockAndLimitDoNotBecomeAnEmptyPolicy() throws {
         try withRules { store, cal, now in
             var bad = BlockSchedule.bedtimePreset(selection: FamilyActivitySelection())

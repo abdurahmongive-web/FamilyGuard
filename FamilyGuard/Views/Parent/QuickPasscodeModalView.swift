@@ -30,17 +30,11 @@ public struct QuickPasscodeModalView: View {
     }
     
     private var isConfigured: Bool {
-        !family.blocked && AppGroupStorage.shared.loadUserRole() == UserRole.child.rawValue &&
+        family.allowsLocalQuickAccess &&
             ParentalSettingsService.shared.settings.isQuickPasscodeEnabled &&
             SecurityService.shared.hasQuickPasscode
     }
 
-    private var canLiftLocalRestrictions: Bool {
-        RoleAccess(saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
-                   linked: family.archive.entries.first?.identity.role,
-                   linkAvailable: family.allowsRoleChange).canLiftLocalRestrictions
-    }
-    
     public var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
@@ -119,9 +113,9 @@ public struct QuickPasscodeModalView: View {
                         Text(localizationManager.tr("Бонус действует только на дневной лимит", "Extra time only pauses daily limits"))
                             .font(.headline)
                         
-                        if canLiftLocalRestrictions && managedSettingsService.isBlockNowActive {
+                        if managedSettingsService.isBlockNowActive {
                             Button(localizationManager.tr("Снять мгновенную блокировку", "Remove Instant Block")) {
-                                guard consumeAccess(liftingRestriction: true) else { return }
+                                guard consumeAccess() else { return }
                                 managedSettingsService.unblock()
                                 dismiss()
                             }
@@ -159,22 +153,16 @@ public struct QuickPasscodeModalView: View {
                         .foregroundColor(.blue)
                         .cornerRadius(12)
                         
-                        if canLiftLocalRestrictions {
-                            Button(localizationManager.tr("Снять дневной лимит", "Lift today’s daily limit")) {
-                                guard consumeAccess(liftingRestriction: true) else { return }
-                                managedSettingsService.removeDailyLimitForToday()
-                                dismiss()
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(Color.green)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        } else {
-                            Text(localizationManager.tr("Снять блокировку или дневной лимит можно с iPhone опекуна.",
-                                                        "Use the guardian’s iPhone to remove a block or daily limit."))
-                                .font(.footnote)
+                        Button(localizationManager.tr("Снять дневной лимит", "Lift today’s daily limit")) {
+                            guard consumeAccess() else { return }
+                            managedSettingsService.removeDailyLimitForToday()
+                            dismiss()
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(Color.green)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
                     }
                     .padding(.horizontal, 24)
                 }
@@ -201,6 +189,10 @@ public struct QuickPasscodeModalView: View {
             }
             .onChange(of: phase) {
                 if $0 != .active { invalidateAccess() } else { refreshLockoutState() }
+            }
+            .onChange(of: family.archive.boundRole) { _ in
+                invalidateAccess()
+                dismiss()
             }
             .onDisappear { invalidateAccess() }
         }
@@ -240,9 +232,8 @@ public struct QuickPasscodeModalView: View {
         dismiss()
     }
 
-    private func consumeAccess(liftingRestriction: Bool = false) -> Bool {
-        guard phase == .active, isConfigured, isCodeValid,
-              !liftingRestriction || canLiftLocalRestrictions, grant.consume() else {
+    private func consumeAccess() -> Bool {
+        guard phase == .active, isConfigured, isCodeValid, grant.consume() else {
             invalidateAccess()
             return false
         }

@@ -62,6 +62,13 @@ final class FamilyLink: ObservableObject {
         !blocked && archive.recovery == nil && archive.entries.isEmpty && !devices.values.contains { $0.working }
     }
 
+    // A legacy local code has no association with a remote guardian.
+    // Use the same gate before presentation, after verification and at use.
+    var allowsLocalQuickAccess: Bool {
+        RoleAccess(saved: AppGroupStorage.shared.loadUserRole().flatMap(UserRole.init(rawValue:)),
+                   linked: archive.boundRole, linkAvailable: allowsRoleChange).canLiftLocalRestrictions
+    }
+
     func recover(code: String, pair: UUID) throws {
         guard !blocked else { throw LinkFailure.storage }
         #if DEBUG && targetEnvironment(simulator)
@@ -195,16 +202,32 @@ final class FamilyLink: ObservableObject {
         return success
     }
 
+    fileprivate let accountSession = LinkAccountSession()
+
+    var accountGeneration: UUID { accountSession.generation }
+
+    func accountChanged() {
+        GuardianActions.lock()
+        objectWillChange.send()
+        accountSession.invalidate()
+        subscription?.task.cancel()
+        subscription = nil
+        for device in devices.values { device.invalidateAccount() }
+        Task { await refresh() }
+    }
+
     // A shared-database subscription covers all pairs for one iCloud account.
     private var subscription: (account: String, task: Task<Bool, Never>)?
     fileprivate func subscribe(_ cloud: LinkCloud, account: String) async -> Bool {
         if let subscription, subscription.account == account { return await subscription.task.value }
+        let generation = accountSession.generation
         let task = Task {
             do { try await cloud.subscribe(); return true }
             catch { return false }
         }
         subscription = (account, task)
         let success = await task.value
+        guard generation == accountSession.generation else { return false }
         if !success && subscription?.account == account { subscription = nil }
         return success
     }
@@ -241,6 +264,15 @@ final class DeviceLink: ObservableObject, Identifiable {
         state = updated
     }
 
+    var accountGeneration: UUID { family.accountGeneration }
+
+    fileprivate func invalidateAccount() {
+        cancelRetry()
+        lastCheck = nil
+        backgroundUnavailable = true
+        if state != nil { failure = .account }
+    }
+
     fileprivate func cancelRetry() {
         retryTask?.cancel()
         retryTask = nil
@@ -268,27 +300,31 @@ final class DeviceLink: ObservableObject, Identifiable {
     // when the user opens diagnostics.
     func checkAccount() async -> AccountCheck? {
         let identity = state?.identity
+        let generation = accountGeneration
         let result: AccountCheck
         #if targetEnvironment(simulator)
         result = .simulator
         #else
         do {
-            let cloud = try LinkCloud()
+            let cloud = try LinkCloud(session: family.accountSession)
             let account = try await cloud.account()
             result = identity == nil || identity?.account == account ? .available : .wrongAccount
         } catch LinkFailure.account { result = .wrongAccount }
         catch { result = .unavailable }
         #endif
-        guard !Task.isCancelled, family.current(self), identity == state?.identity else { return nil }
+        guard !Task.isCancelled, generation == accountGeneration,
+              family.current(self), identity == state?.identity else { return nil }
         journal.record(.account(result))
         return result
     }
 
     private func perform(_ role: UserRole, _ operation: (LinkCloud) async throws -> Void) async {
         guard !working, family.current(self) else { return }
+        let generation = accountGeneration
         working = true
         failure = nil
         defer {
+            if generation != accountGeneration { failure = .account }
             working = false
             if !waitingForRefresh.isEmpty {
                 // Push completion must wait for a read started after the push.
@@ -309,7 +345,7 @@ final class DeviceLink: ObservableObject, Identifiable {
         do {
             guard AppGroupStorage.shared.loadUserRole() == role.rawValue,
                   state == nil || state?.identity.role == role else { throw LinkFailure.authorization }
-            let cloud = try LinkCloud()
+            let cloud = try LinkCloud(session: family.accountSession)
             if let link = state?.identity {
                 guard try await cloud.account() == link.account else { throw LinkFailure.account }
             }
@@ -343,6 +379,8 @@ final class DeviceLink: ObservableObject, Identifiable {
             _ = try family.archive.replacing(nil, with: value)
             guard session == GuardianActions.current else { throw LinkFailure.authorization }
             value.invitation = try await cloud.offer(link)
+            try cloud.requireCurrent()
+            guard session == GuardianActions.current else { throw LinkFailure.authorization }
             try save(value)
         }
     }
@@ -354,6 +392,7 @@ final class DeviceLink: ObservableObject, Identifiable {
             try family.completeRecovery()
             guard storage.isAppGroupAvailable, storage.checkedLimits()?.isEmpty == true, storage.checkedSchedules()?.isEmpty == true,
                   !storage.isBlockNowActive(), storage.getBonusTimeExpiration() == nil else { throw LinkFailure.conflict }
+            let owner = try await cloud.account()
             let peer = try await cloud.resolve(email)
             let recovery = family.archive.recovery
             if let recovery {
@@ -364,11 +403,12 @@ final class DeviceLink: ObservableObject, Identifiable {
             }
             try await AuthorizationCenter.shared.requestAuthorization(for: .child)
             guard AuthorizationCenter.shared.authorizationStatus == .approved else { throw LinkFailure.authorization }
-            let link = try await cloud.accept(code, role: .child, peer: peer, pair: nil)
+            let link = try await cloud.accept(code, role: .child, owner: owner, peer: peer, pair: nil)
             guard family.archive.acceptsReplacement(link) else { throw LinkFailure.conflict }
             var value = LinkState(link)
             value.receipt.recoveredAt = recovery?.date
             value.invitation = try await cloud.offer(link)
+            try cloud.requireCurrent()
             value.dirty = true
             try save(value)
             try await synchronize(cloud)
@@ -381,16 +421,18 @@ final class DeviceLink: ObservableObject, Identifiable {
         await perform(.parent) { cloud in
             let link = value.identity
             guard session == GuardianActions.current else { throw LinkFailure.authorization }
-            let accepted = try await cloud.accept(code, role: .parent, peer: link.peer, pair: link.pair)
+            let accepted = try await cloud.accept(code, role: .parent, owner: link.account, peer: link.peer, pair: link.pair)
             guard link.account == accepted.account else { throw LinkFailure.account }
             // A replacement guardian must see the recovery event before being
             // allowed to send the first rules, including after a failed join.
             let record = try await cloud.read(link)
+            _ = try await cloud.account(expected: link.account)
             guard let bytes = record["payload"] as? Data,
                   let initial = try? JSONDecoder().decode(LinkReceipt.self, from: bytes),
                   initial.pair == pair, initial.result == .ready, initial.stamp == nil,
                   initial.recoveryID == nil else { throw LinkFailure.conflict }
             guard session == GuardianActions.current else { throw LinkFailure.authorization }
+            guard family.current(self), state == value else { throw LinkFailure.conflict }
             value.receipt = initial
             value.connected = true
             value.invitation = nil
@@ -464,7 +506,8 @@ final class DeviceLink: ObservableObject, Identifiable {
     }
 
     func ask(pair: UUID) async {
-        guard !working, family.current(self), var value = state, value.identity.pair == pair, value.connected, value.identity.role == .child,
+        guard !working, family.current(self), var value = state, value.identity.pair == pair, value.connected,
+              value.identity.role == .child, AppGroupStorage.shared.loadUserRole() == UserRole.child.rawValue,
               value.installing == nil,
               value.receipt.request == nil, value.receipt.result != .released else { return }
         do {
@@ -526,7 +569,9 @@ final class DeviceLink: ObservableObject, Identifiable {
     private func synchronize(_ cloud: LinkCloud) async throws {
         guard var value = state else { return }
         let link = value.identity
-        backgroundUnavailable = !(await family.subscribe(cloud, account: link.account))
+        let subscribed = await family.subscribe(cloud, account: link.account)
+        try cloud.requireCurrent()
+        backgroundUnavailable = !subscribed
         if try !value.needsPolicyRead() {
             if value.dirty {
                 guard try await cloud.account() == link.account,
@@ -548,6 +593,8 @@ final class DeviceLink: ObservableObject, Identifiable {
                                                    modifiedAt: record.modificationDate) { next, check in
                 try await cloud.send(link, payload: JSONEncoder().encode(next), check: check)
             }
+            try cloud.requireCurrent()
+            guard family.current(self), state == value else { throw LinkFailure.conflict }
             if value.outbox.pending != nil || updated.receipt != value.receipt || updated.reportedAt != value.reportedAt {
                 value.lastSent = updated.lastSent
                 value.outbox = updated.outbox
@@ -591,7 +638,8 @@ final class DeviceLink: ObservableObject, Identifiable {
                 return try check(data)
             }
         }
-        guard family.current(self), state == value else { return }
+        try cloud.requireCurrent()
+        guard family.current(self), state == value else { throw LinkFailure.conflict }
         try save(sent)
     }
 
@@ -617,6 +665,8 @@ final class DeviceLink: ObservableObject, Identifiable {
                 } catch let error as CKError where [.zoneNotFound, .unknownItem, .userDeletedZone, .permissionFailure].contains(error.code) {}
             }
             try await cloud.revoke(link)
+            try cloud.requireCurrent()
+            guard family.current(self), state == value else { throw LinkFailure.conflict }
             try save(nil)
             permissionLossPending = false
             lastCheck = nil
@@ -630,9 +680,11 @@ final class LinkAppDelegate: NSObject, UIApplicationDelegate {
         guard CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == "family-link-incoming-v1"
         else { completionHandler(.noData); return }
         Task { @MainActor in
-            let link = FamilyLink.shared
-            let success = await link.refresh()
-            completionHandler(success ? .newData : .failed)
+            let response = LinkRefreshCompletion { completionHandler($0 ? .newData : .failed) }
+            let watchdog = Task { await response.expire() }
+            let success = await FamilyLink.shared.refresh()
+            watchdog.cancel()
+            response.finish(success)
         }
     }
 }

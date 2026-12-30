@@ -224,7 +224,6 @@ final class AppGroupStorage {
             return ParentalSettings(
                 isStudyFocusEnabled: false,
                 isQuickPasscodeEnabled: false,
-                quickPasscodeHash: "",
                 isHabitStreakEnabled: true,
                 weekendBonusMinutesForStreak: 30
             )

@@ -117,6 +117,7 @@ struct LinkDiagnosticsView: View {
         }
         .onChange(of: phase) { if $0 == .active { refresh = UUID() } }
         .onChange(of: link.state) { _ in refresh = UUID() }
+        .onChange(of: link.accountGeneration) { _ in refresh = UUID() }
         .onChange(of: controls.authorizationStatus) { _ in refresh = UUID() }
     }
 

@@ -57,8 +57,8 @@ public struct OptionalFeaturesSettingsView: View {
             Section(
                 header: Label(localizationManager.tr("Быстрый код на детском iPhone", "Quick code on child’s iPhone"), systemImage: "number.square"),
                 footer: Text(localizationManager.tr(
-                    "Позволяет опекуну ввести заданный 4-значный код прямо на телефоне ребёнка для быстрой выдачи времени.",
-                    "Allows the guardian to enter a 4-digit passcode on the child's phone to quickly grant extra time."
+                    "Код действует только на этом iPhone в роли ребёнка без привязки. После привязки дополнительное время выдаёт опекун со своего iPhone.",
+                    "This code works only on this iPhone in child mode before pairing. Once paired, grant extra time from the guardian’s iPhone."
                 ))
             ) {
                 Toggle(localizationManager.tr("Включить быстрый код", "Enable Quick Passcode"), isOn: Binding(
@@ -333,7 +333,10 @@ private struct GuardianSettingSheet: View {
     }
 
     private func confirm() {
-        guard operation == nil, phase == .active else { return }
+        guard operation == nil, phase == .active, let session = GuardianActions.current else {
+            errorText = guardianError(PINFailure.changed)
+            return
+        }
         guard code == confirmation else {
             errorText = language.tr("Коды не совпадают.", "Codes do not match.")
             return
@@ -344,6 +347,7 @@ private struct GuardianSettingSheet: View {
         errorText = nil
         operation = Task { @MainActor in
             do {
+                guard !Task.isCancelled, session == GuardianActions.current else { throw PINFailure.changed }
                 let access = GuardianAccess.shared
                 switch setting {
                 case .parent, .quick:
@@ -359,6 +363,8 @@ private struct GuardianSettingSheet: View {
                     try await appState.reset(parentPIN: pin)
                 }
                 guard !Task.isCancelled else { return }
+                guard setting == .reset || (phase == .active && session == GuardianActions.current)
+                else { throw PINFailure.changed }
                 if setting == .quick || setting == .enableQuick || setting == .disableQuick {
                     preferences.setQuickPasscodeEnabled(setting != .disableQuick)
                 }

@@ -7,6 +7,8 @@
 
 import SwiftUI
 import FamilyControls
+import CloudKit
+import Combine
 
 @main
 struct FamilyGuardApp: App {
@@ -109,6 +111,9 @@ struct FamilyGuardApp: App {
                 .onAppear { try? FamilyLink.shared.completeRecovery() }
                 .onChange(of: familyControlsService.authorizationStatus) { status in
                     Task { await FamilyLink.shared.authorizationChanged(status) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged).receive(on: DispatchQueue.main)) { _ in
+                    FamilyLink.shared.accountChanged()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     managedSettingsService.refreshFromStorage()

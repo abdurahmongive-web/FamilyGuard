@@ -79,7 +79,6 @@ final class FamilyControlsService: ObservableObject {
             .receive(on: DispatchQueue.main) // Гарантируем выполнение на главном потоке
             .sink { [weak self] newStatus in
                 self?.authorizationStatus = newStatus
-                print("📱 [FamilyControlsService] Статус авторизации: \(newStatus)")
             }
             .store(in: &cancellables)
         
@@ -115,9 +114,6 @@ final class FamilyControlsService: ObservableObject {
             self.authorizationStatus = AuthorizationCenter.shared.authorizationStatus
             self.errorMessage = nil
             self.showError = false
-            
-            print("✅ [FamilyControlsService] Авторизация получена: \(authorizationStatus)")
-            
         } catch {
             // Пользователь отказал ИЛИ произошла ошибка
             handleAuthorizationError(error)
@@ -142,9 +138,6 @@ final class FamilyControlsService: ObservableObject {
             self.authorizationStatus = AuthorizationCenter.shared.authorizationStatus
             self.errorMessage = nil
             self.showError = false
-            
-            print("✅ [FamilyControlsService] Авторизация ребёнка получена: \(authorizationStatus)")
-            
         } catch {
             handleAuthorizationError(error)
         }
@@ -173,11 +166,7 @@ final class FamilyControlsService: ObservableObject {
             if ParentalSettingsService.shared.settings.isStudyFocusEnabled {
                 ParentalSettingsService.shared.setStudyFocusEnabled(false)
             }
-            
-            print("✅ [FamilyControlsService] Авторизация отозвана")
-            
         } catch {
-            print("❌ [FamilyControlsService] Ошибка отзыва: \(error.localizedDescription)")
             errorMessage = "Failed to revoke authorization: \(error.localizedDescription)"
             showError = true
         }
@@ -202,11 +191,6 @@ final class FamilyControlsService: ObservableObject {
                 ParentalSettingsService.shared.setStudyFocusEnabled(false)
             }
         }
-        
-        print("✅ [FamilyControlsService] Выбор обновлён:")
-        print("   Приложения: \(selection.applicationTokens.count)")
-        print("   Категории: \(selection.categoryTokens.count)")
-        print("   Веб-домены: \(selection.webDomainTokens.count)")
     }
 
     func clearError() {
@@ -238,7 +222,6 @@ final class FamilyControlsService: ObservableObject {
     
     /// Обрабатывает ошибки авторизации и формирует понятное сообщение.
     private func handleAuthorizationError(_ error: Error) {
-        print("❌ [FamilyControlsService] Ошибка авторизации: \(error)")
         
         // Пытаемся извлечь конкретную ошибку FamilyControls
         if let fcError = error as? FamilyControlsError {

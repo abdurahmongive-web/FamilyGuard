@@ -4,6 +4,50 @@ enum LinkFailure: Error {
     case account, invitation, duplicatePeer, rewardLimit, authorization, conflict, invalidRules, monitoring, storage, unavailable
 }
 
+// A new generation also invalidates work from an earlier sign-in to the
+// same account. Never persist account IDs in the diagnostic journal.
+@MainActor
+final class LinkAccountSession {
+    private(set) var generation = UUID()
+
+    func invalidate() { generation = UUID() }
+
+    func requireCurrent(_ captured: UUID) throws {
+        guard generation == captured else { throw LinkFailure.account }
+        try Task.checkCancellation()
+    }
+
+    func account(_ captured: UUID, expected: String?,
+                 lookup: () async throws -> String) async throws -> String {
+        try requireCurrent(captured)
+        let actual = try await lookup()
+        try requireCurrent(captured)
+        guard !actual.isEmpty, expected == nil || expected == actual else { throw LinkFailure.account }
+        return actual
+    }
+}
+
+// The system push callback must complete once, even when a CloudKit
+// operation outlives the background window. Its local queue stays intact.
+@MainActor
+final class LinkRefreshCompletion {
+    private var callback: ((Bool) -> Void)?
+
+    init(_ callback: @escaping (Bool) -> Void) { self.callback = callback }
+
+    func finish(_ success: Bool) {
+        guard let callback else { return }
+        self.callback = nil
+        callback(success)
+    }
+
+    func expire(after nanoseconds: UInt64 = 20_000_000_000) async {
+        do { try await Task.sleep(nanoseconds: nanoseconds) }
+        catch { return }
+        finish(false)
+    }
+}
+
 // A pair has exactly two independent, owner-written streams. A receipt is
 // meaningful only for the exact policy, not just an equal version number.
 struct LinkStamp: Codable, Equatable {
@@ -73,7 +117,9 @@ struct LinkReceipt: Codable, Equatable {
     }
 
     func needsWrite(over server: LinkReceipt?) throws -> Bool {
+        try validate(for: pair)
         guard let server else { return true }
+        try server.validate(for: pair)
         if self == server { return false }
         guard server.pair == pair, server.result != .released else { throw LinkFailure.conflict }
         if server.stamp != stamp {
@@ -88,11 +134,23 @@ struct LinkReceipt: Codable, Equatable {
         pair == policy.pair && stamp == policy && result == .installed
     }
 
+    // Apply the same shape checks to stored and incoming receipts.
+    func validate(for expectedPair: UUID) throws {
+        guard pair == expectedPair, stamp == nil || stamp?.pair == pair,
+              (stamp?.revision ?? 1) > 0, (sequence ?? 1) > 0,
+              (stamp == nil) == (result == .ready),
+              result != .ready || recoveryID == nil,
+              result != .released || (request == nil && recoveryID == nil && submittedQuests == nil)
+        else { throw LinkFailure.conflict }
+        if let ids = submittedQuests {
+            guard ids.count <= QuestBoard.activeLimit, Set(ids).count == ids.count else { throw LinkFailure.conflict }
+        }
+    }
+
     // A reply may be delayed or repeated. It can describe only the latest
     // policy that this guardian actually sent to this child.
     func accepts(for expectedPair: UUID, sent: LinkStamp?, after current: LinkReceipt?) throws -> Bool {
-        guard pair == expectedPair, stamp == nil || stamp?.pair == expectedPair,
-              (stamp == nil) == (result == .ready), (sequence ?? 1) > 0 else { throw LinkFailure.conflict }
+        try validate(for: expectedPair)
         guard stamp == sent else {
             if let stamp, let sent, stamp.revision < sent.revision { return false }
             if stamp == nil && sent != nil { return false }
@@ -242,13 +300,17 @@ struct GuardianSync {
         if let pending {
             guard pending.stamp.pair == pair, lastSent?.disconnect != true,
                   try pending.stamp.delivery(for: pair, after: outbox.previous) else { throw LinkFailure.conflict }
+            var checked = false
             try await send(pending) { data in
                 let server = try data.map { try JSONDecoder().decode(LinkEnvelope.self, from: $0) }
                 // A reply alone cannot prove that our pending bytes were committed.
                 if answersPending && server != pending { throw LinkFailure.conflict }
                 if server != pending && server != lastSent { throw LinkFailure.conflict }
-                return try outbox.needsWrite(over: server)
+                let write = try outbox.needsWrite(over: server)
+                checked = true
+                return write
             }
+            guard checked else { throw LinkFailure.conflict }
             updated.lastSent = pending
             updated.outbox.previous = pending.stamp
             updated.outbox.pending = nil

@@ -140,7 +140,6 @@ public final class ManagedSettingsService: ObservableObject {
         guard AppGroupStorage.shared.isAppGroupAvailable,
               FamilyControlsService.shared.isAuthorized else { return false }
         guard hasAnySelection(selection) else {
-            print("⚠️ [ManagedSettingsService] Невозможно заблокировать: ничего не выбрано")
             return false
         }
         
@@ -207,7 +206,6 @@ public final class ManagedSettingsService: ObservableObject {
         isDailyLimitSuspendedToday = true
         AppGroupStorage.shared.setDailyLimitSuspendedToday(true)
         AppGroupStorage.shared.setBonusTimeExpiration(nil)
-        print("🔓 [ManagedSettingsService] Дневной лимит полностью снят на сегодня!")
     }
     
     private func reapplyLimitAfterBonus(expected: Date) {
@@ -329,7 +327,6 @@ public final class ManagedSettingsService: ObservableObject {
     
     public func applyScheduleShield(selection: FamilyActivitySelection) {
         guard !isBedtimeSuspendedTonight else {
-            print("🌙 [ManagedSettingsService] Расписание пропущено: активен режим разрешения на сегодня")
             return
         }
         guard hasAnySelection(selection) else {

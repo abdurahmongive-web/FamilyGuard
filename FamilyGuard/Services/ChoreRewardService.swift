@@ -23,6 +23,7 @@ public final class ChoreRewardService: ObservableObject {
             let data: Data
             do { data = try Data(contentsOf: file) }
             catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                guard !ChildProfileService.shared.storageError else { storageError = true; return }
                 let legacy = AppGroupStorage.shared.loadChoresData() ??
                     UserDefaults.standard.data(forKey: "familyguard.choresList")
                 if let data = legacy {
@@ -45,7 +46,7 @@ public final class ChoreRewardService: ObservableObject {
     // to an older pending approval if a newer archive cannot be read.
     @discardableResult
     private func save(_ next: [ChoreTask]) -> Bool {
-        guard !storageError, Set(next.map(\.id)).count == next.count else { return false }
+        guard !storageError, !ChildProfileService.shared.storageError, Set(next.map(\.id)).count == next.count else { return false }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(next)
@@ -62,7 +63,8 @@ public final class ChoreRewardService: ObservableObject {
 
     func createChore(title: String, rewardMinutes: Int, childID: UUID) -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard GuardianActions.current != nil, !trimmed.isEmpty, (5...480).contains(rewardMinutes),
+        guard GuardianActions.current != nil, !ChildProfileService.shared.storageError,
+              !trimmed.isEmpty, (5...480).contains(rewardMinutes),
               let child = ChildProfileService.shared.profiles.first(where: { $0.id == childID }) else { return false }
         let newChore = ChoreTask(title: trimmed, rewardMinutes: rewardMinutes,
                                  assignedChildName: child.name, assignedChildID: child.id)

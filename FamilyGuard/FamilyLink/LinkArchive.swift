@@ -132,13 +132,58 @@ struct LinkState: Codable, Equatable {
     @MainActor
     func sendingReceipt(_ send: (Data, (Data?) throws -> Bool) async throws -> Void) async throws -> LinkState {
         guard identity.role == .child, dirty else { throw LinkFailure.conflict }
+        try receipt.validate(for: identity.pair)
+        var checked = false
         try await send(JSONEncoder().encode(receipt)) { data in
             let current = try data.map { try JSONDecoder().decode(LinkReceipt.self, from: $0) }
-            return try receipt.needsWrite(over: current)
+            let write = try receipt.needsWrite(over: current)
+            checked = true
+            return write
         }
+        guard checked else { throw LinkFailure.conflict }
         var sent = self
         sent.dirty = false
         return sent
+    }
+
+    // Each side persists one direction of policy data. Distinguish a valid
+    // older receipt or interrupted checkpoint from an inconsistent archive.
+    fileprivate func validateStreams() throws {
+        try receipt.validate(for: identity.pair)
+        switch identity.role {
+        case .parent:
+            guard !dirty, installed == nil, installing == nil, lastReceived == nil,
+                  connected || (lastSent == nil && outbox.pending == nil) else { throw LinkFailure.conflict }
+            if let queued = outbox.pending {
+                guard lastSent?.disconnect != true,
+                      try queued.stamp.delivery(for: identity.pair, after: lastSent?.stamp)
+                else { throw LinkFailure.conflict }
+            }
+            if let ack = receipt.stamp {
+                guard let sent = lastSent,
+                      ack == sent.stamp || ack.revision < sent.stamp.revision else { throw LinkFailure.conflict }
+                if receipt.result == .released {
+                    guard ack == sent.stamp, sent.disconnect else { throw LinkFailure.conflict }
+                }
+                if receipt.result == .installed && ack == sent.stamp {
+                    guard !sent.disconnect, receipt.recoveryID == nil || receipt.recoveryID == sent.recovery?.id
+                    else { throw LinkFailure.conflict }
+                }
+            }
+        case .child:
+            guard lastSent == nil, outbox.previous == nil, outbox.pending == nil,
+                  receipt.stamp == lastReceived?.stamp else { throw LinkFailure.conflict }
+            if let installed {
+                guard let seen = receipt.stamp, installed == seen || installed.revision < seen.revision
+                else { throw LinkFailure.conflict }
+            }
+            if receipt.result == .installed || receipt.result == .released {
+                guard connected, let message = lastReceived, installed == message.stamp,
+                      message.disconnect == (receipt.result == .released) else { throw LinkFailure.conflict }
+                // A new checkpoint may still carry the last successful receipt.
+                if receipt.result == .released && installing != nil { throw LinkFailure.conflict }
+            }
+        }
     }
 
     var submitted: Set<UUID> {
@@ -257,6 +302,7 @@ struct LinkArchive: Codable {
         var peers = Set<String>()
         for value in entries {
             let id = value.identity
+            try value.validateStreams()
             guard acceptsReplacement(id), recovery == nil || value.receipt.recoveredAt == recovery?.date,
                   value.activeRecovery == nil || (id.role == .child && value.connected && value.receipt.result != .released)
             else { throw LinkFailure.conflict }
@@ -292,7 +338,7 @@ struct LinkArchive: Codable {
                   pairs.insert(id.pair).inserted, profiles.insert(value.profileID).inserted,
                   peers.insert(id.peer).inserted, value.receipt.pair == id.pair,
                   value.outbox.previous == value.lastSent?.stamp,
-                  stamps.compactMap({ $0 }).allSatisfy({ $0.pair == id.pair })
+                  stamps.compactMap({ $0 }).allSatisfy({ $0.pair == id.pair && $0.revision > 0 })
             else { throw LinkFailure.conflict }
         }
     }

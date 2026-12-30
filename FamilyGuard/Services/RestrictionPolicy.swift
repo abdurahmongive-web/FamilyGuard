@@ -42,6 +42,29 @@ struct RestrictionPolicy {
         return rules
     }
 
+    // A failed install must not replace unreadable data with an encoded
+    // empty array. Preserve absence too, including on the first install.
+    struct RuleBackup {
+        private let defaults: UserDefaults
+        private let entries: [(String, Any?)]
+
+        init(_ defaults: UserDefaults) {
+            self.defaults = defaults
+            entries = [StorageKeys.limitsConfiguration, StorageKeys.schedulesConfiguration].map {
+                ($0, defaults.object(forKey: $0))
+            }
+        }
+
+        func restore() {
+            for (key, value) in entries {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+    }
+
+    func backupRules() -> RuleBackup { RuleBackup(defaults) }
+
     let defaults: UserDefaults
     let now: Date
     let calendar: Calendar

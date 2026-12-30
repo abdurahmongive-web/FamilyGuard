@@ -29,18 +29,9 @@ final class NotificationService {
     /// [Don't Allow] [Allow]
     func requestPermission() async -> Bool {
         do {
-            let granted = try await UNUserNotificationCenter.current()
+            return try await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.alert, .badge, .sound])
-            
-            if granted {
-                print("✅ [NotificationService] Разрешение на уведомления получено")
-            } else {
-                print("❌ [NotificationService] Пользователь отказал в уведомлениях")
-            }
-            
-            return granted
         } catch {
-            print("❌ [NotificationService] Ошибка запроса: \(error)")
             return false
         }
     }

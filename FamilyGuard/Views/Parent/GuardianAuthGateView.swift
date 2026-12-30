@@ -33,6 +33,7 @@ struct GuardianAuthGateView<Content: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var language = LocalizationManager.shared
 
+    @ObservedObject private var family = FamilyLink.shared
     private enum Step { case checking, unavailable, owner, setup, pin, unlocked }
     @State private var step: Step = .checking
     @State private var status: GuardianAccess.Status?
@@ -48,7 +49,11 @@ struct GuardianAuthGateView<Content: View>: View {
     var body: some View {
         ZStack {
             Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
-            if step == .unlocked {
+            if family.blocked {
+                Label(language.tr("Не удалось проверить связь. Разблокируйте iPhone и снова откройте FamilyGuard.",
+                                  "Cannot verify device links. Unlock the iPhone and reopen FamilyGuard."),
+                      systemImage: "lock.shield").padding()
+            } else if step == .unlocked {
                 content()
                     .opacity(scenePhase == .active ? 1 : 0)
                     .allowsHitTesting(scenePhase == .active)
@@ -61,6 +66,11 @@ struct GuardianAuthGateView<Content: View>: View {
         .onChange(of: scenePhase) { phase in
             if phase == .background { lock() }
             if phase == .active && (step == .checking || deadline != nil) { reload() }
+        }
+        .onChange(of: family.blocked) { if $0 { lock() } }
+        .onChange(of: family.accountGeneration) { _ in
+            lock()
+            if scenePhase == .active && !family.blocked { reload() }
         }
         .onDisappear { lock() }
         .task(id: deadline) {
@@ -184,6 +194,7 @@ struct GuardianAuthGateView<Content: View>: View {
             reload()
             return
         }
+        let generation = family.accountGeneration
         let code = pin
         pin = ""
         confirmation = ""
@@ -197,7 +208,7 @@ struct GuardianAuthGateView<Content: View>: View {
                 }
                 guard !Task.isCancelled else { return }
                 operation = nil
-                if scenePhase == .active {
+                if scenePhase == .active && !family.blocked && generation == family.accountGeneration {
                     GuardianActions.unlock()
                     step = .unlocked
                 } else { lock() }
@@ -234,6 +245,7 @@ struct GuardianAuthGateView<Content: View>: View {
             reload()
             return
         }
+        let generation = family.accountGeneration
         context = auth
         message = nil
         pin = ""
@@ -251,7 +263,8 @@ struct GuardianAuthGateView<Content: View>: View {
                                                                      state: auth.evaluatedPolicyDomainState)
                 }
                 guard !Task.isCancelled, context === auth else { return }
-                guard scenePhase != .background else { lock(); return }
+                guard scenePhase != .background, !family.blocked, generation == family.accountGeneration
+                else { lock(); return }
                 if !owner { GuardianActions.unlock() }
                 step = owner ? .setup : .unlocked
             } catch {

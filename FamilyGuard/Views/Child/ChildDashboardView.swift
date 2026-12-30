@@ -26,12 +26,17 @@ public struct ChildDashboardView: View {
     
     @MainActor
     private var canShowQuickPasscodeButton: Bool {
-        !family.blocked && family.archive.recovery == nil && parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
+        family.allowsLocalQuickAccess && parentalSettingsService.settings.isQuickPasscodeEnabled && SecurityService.shared.hasQuickPasscode
+    }
+
+    @MainActor
+    private var localProfile: ChildProfile? {
+        family.allowsRoleChange ? childProfileService.activeProfile : nil
     }
 
     @MainActor
     private var greetingTitle: String {
-        if let name = childProfileService.activeProfile?.name, !name.isEmpty {
+        if let name = localProfile?.name, !name.isEmpty {
             return localizationManager.tr("Привет, \(name)!", "Hi, \(name)!")
         }
         return localizationManager.tr("Отличного дня!", "Have a Great Day!")
@@ -42,9 +47,9 @@ public struct ChildDashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
-                        Image(systemName: childProfileService.activeProfile?.avatarSymbol ?? "face.smiling.fill")
+                        Image(systemName: localProfile?.avatarSymbol ?? "face.smiling.fill")
                             .font(.largeTitle)
-                            .foregroundColor(childProfileService.activeProfile?.color.swiftUIColor ?? .blue)
+                            .foregroundColor(localProfile?.color.swiftUIColor ?? .blue)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(greetingTitle)

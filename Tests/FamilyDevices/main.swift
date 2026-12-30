@@ -153,3 +153,91 @@ var path = LinkConnectivity()
 let wakeups = [true, true, false, false, true, true, false, true].map { path.reconnected(available: $0) }
 precondition(wakeups == [false, false, false, false, true, false, false, true])
 print("Passed: reconnect, interrupted installs, failed persistence, supersession, duplicate and stale commands")
+
+@MainActor
+func testAccountAndArchiveGuards() async throws {
+    var completions: [Bool] = []
+    let delayed = LinkRefreshCompletion { completions.append($0) }
+    await delayed.expire(after: 0)
+    delayed.finish(true)
+    let fast = LinkRefreshCompletion { completions.append($0) }
+    fast.finish(true)
+    await fast.expire(after: 0)
+    precondition(completions == [false, true])
+
+    let session = LinkAccountSession()
+    let old = session.generation
+    do {
+        _ = try await session.account(old, expected: "guardian") {
+            session.invalidate() // Sign out and sign in to the same account during lookup.
+            return "guardian"
+        }
+        fatalError("Stale account response accepted")
+    } catch LinkFailure.account {}
+    do {
+        _ = try await session.account(old, expected: nil) { fatalError("Obsolete lookup started") }
+        fatalError("Obsolete session reused")
+    } catch LinkFailure.account {}
+    let current = session.generation
+    for invalid in ["", "other"] {
+        do {
+            _ = try await session.account(current, expected: "guardian") { invalid }
+            fatalError("Invalid owner accepted")
+        } catch LinkFailure.account {}
+    }
+    let owner = try await session.account(current, expected: "guardian") { "guardian" }
+    precondition(owner == "guardian")
+
+    var sender = parent(UUID(), peer: "kid")
+    let displayed = sender
+    try sender.queue(Data([1]), from: displayed, disconnect: false, answer: false)
+    let pending = sender.outbox.pending!
+    let pair = sender.identity.pair
+    let sync = GuardianSync(outbox: sender.outbox, lastSent: nil, receipt: sender.receipt)
+    do {
+        _ = try await sync.reconcile(pair: pair, incoming: nil, modifiedAt: nil) { _, _ in }
+        fatalError("Missing server comparison accepted")
+    } catch LinkFailure.conflict {}
+    do {
+        _ = try await sync.reconcile(pair: pair, incoming: nil, modifiedAt: nil) { _, check in
+            _ = try check(nil)
+            session.invalidate()
+            try session.requireCurrent(current)
+        }
+        fatalError("Account changed during send")
+    } catch LinkFailure.account {}
+    precondition(sync.outbox.pending == pending && sync.lastSent == nil)
+    let child = LinkState(LinkIdentity(pair: pair, role: .child, account: "kid", peer: owner))
+    let installed = try child.receiving(pending, authorized: true, checkpoint: { _ in }) { _ in }
+    do {
+        _ = try await installed.sendingReceipt { _, _ in }
+        fatalError("Missing receipt comparison accepted")
+    } catch LinkFailure.conflict {}
+    precondition(installed.dirty)
+    let valid = try roundTrip(LinkArchive().replacing(nil, with: installed))
+    precondition(valid.entries == [installed])
+    var damaged = installed
+    damaged.outbox = sender.outbox
+    reject { _ = try valid.replacing(installed, with: damaged) }
+    damaged = installed
+    damaged.installed = nil
+    reject { _ = try valid.replacing(installed, with: damaged) }
+    damaged = installed
+    damaged.lastReceived = nil
+    reject { _ = try valid.replacing(installed, with: damaged) }
+    damaged = installed
+    damaged.receipt.result = .released
+    damaged.receipt.submittedQuests = nil
+    reject { _ = try valid.replacing(installed, with: damaged) }
+    damaged = installed
+    let task = UUID()
+    damaged.receipt.submittedQuests = [task, task]
+    reject { _ = try valid.replacing(installed, with: damaged) }
+    reject { _ = try damaged.receipt.accepts(for: pair, sent: pending.stamp, after: nil) }
+    var badQueue = sender
+    badQueue.outbox.pending = LinkEnvelope(stamp: LinkStamp(pair: pair, revision: 0, change: UUID()),
+                                          rules: Data(), disconnect: false, handledRequest: nil)
+    reject { _ = try LinkArchive().replacing(nil, with: badQueue) }
+}
+try await testAccountAndArchiveGuards()
+print("Passed: push deadlines, account changes, missing server comparisons and inconsistent archives")

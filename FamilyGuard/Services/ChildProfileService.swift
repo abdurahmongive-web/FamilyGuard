@@ -25,11 +25,8 @@ public final class ChildProfileService: ObservableObject {
     }
 
     public var activeProfile: ChildProfile? {
-        if let activeProfileID,
-           let match = profiles.first(where: { $0.id == activeProfileID }) {
-            return match
-        }
-        return profiles.first
+        guard !storageError, let activeProfileID else { return nil }
+        return profiles.first { $0.id == activeProfileID }
     }
 
     public var canAddAnotherChild: Bool {
@@ -118,9 +115,13 @@ public final class ChildProfileService: ObservableObject {
         let savedActiveID = AppGroupStorage.shared.loadActiveChildProfileID()
         if let savedActiveID, loaded.contains(where: { $0.id == savedActiveID }) {
             activeProfileID = savedActiveID
-        } else {
+        } else if loaded.count == 1 {
             activeProfileID = loaded.first?.id
             AppGroupStorage.shared.saveActiveChildProfileID(activeProfileID)
+        } else {
+            // Do not silently route a pending review to the first sibling.
+            // A guardian can select a valid profile in the existing picker.
+            activeProfileID = nil
         }
     }
 

@@ -34,8 +34,12 @@ struct RemoteRules: Codable {
               FamilyControlsService.shared.isAuthorized else { throw LinkFailure.authorization }
         let monitor = DeviceActivityService.shared
         let settings = ManagedSettingsService.shared
-        let oldLimits = storage.loadLimits()
-        let oldSchedules = storage.loadSchedules()
+        let previous = storage.restrictionPolicy.backupRules()
+        let storedLimits = storage.checkedLimits()
+        let storedSchedules = storage.checkedSchedules()
+        let incomplete = storedLimits == nil || storedSchedules == nil
+        let oldLimits = storedLimits ?? []
+        let oldSchedules = storedSchedules ?? []
         let now = Date()
         let activeSchedules = schedules.filter { !$0.isExpiredOneTime(at: now) }
         let oldBonus = storage.getBonusTimeExpiration()
@@ -61,6 +65,8 @@ struct RemoteRules: Codable {
         var requested = RestrictionPolicy.ruleMonitors(limits: limits, schedules: activeSchedules, at: now)
         if activeBonus != nil { requested.insert(DeviceActivityName.bonusExpiration.rawValue) }
         let retire = RestrictionPolicy.retireBeforeInstalling(active: active, requested: requested)
+        // Never retire unknown timers to free slots we cannot restore on failure.
+        guard !incomplete || retire.isEmpty else { throw LinkFailure.storage }
         storage.saveLimits(limits)
         storage.saveSchedules(activeSchedules)
         do {
@@ -80,8 +86,7 @@ struct RemoteRules: Codable {
                 try settings.scheduleBonusExpiration(until: expiration)
             }
         } catch {
-            storage.saveLimits(oldLimits)
-            storage.saveSchedules(oldSchedules)
+            previous.restore()
             // Free newly allocated slots before restoring the previous set.
             for rule in changedLimits where !active.contains("com.familyguard.limit.\(rule.id.uuidString)") {
                 monitor.stopDailyLimitMonitoring(for: rule)
@@ -106,7 +111,7 @@ struct RemoteRules: Codable {
         for old in oldSchedules where !activeSchedules.contains(where: { $0.id == old.id && $0.isEnabled }) {
             monitor.stopScheduleMonitoring(for: old)
         }
-        if interrupted {
+        if interrupted || incomplete {
             // Storage may already contain the new list while removed timers
             // still exist in iOS. Only remove obsolete FamilyGuard rule timers.
             let center = DeviceActivityCenter()

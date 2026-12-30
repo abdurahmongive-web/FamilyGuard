@@ -90,7 +90,13 @@ struct RoleAccess {
     let linked: UserRole?
     let linkAvailable: Bool
 
-    var effective: UserRole? { linked ?? saved }
+    // A child binding always restricts this device. A parent binding alone
+    // cannot establish a parent role if local storage is missing or disagrees.
+    var effective: UserRole? {
+        if linked == .child { return .child }
+        if linked == .parent && saved != .parent { return nil }
+        return saved
+    }
     func canSelect(_ role: UserRole) -> Bool {
         linkAvailable && linked == nil && (saved == nil || saved == role)
     }
@@ -202,7 +208,9 @@ actor GuardianAccess {
             }
             if record.attempts == nil { record.attempts = Attempts() }
         }
-        guard record.attempts != nil else { throw PINFailure.unavailable }
+        guard let attempts = record.attempts, (0...kind.limit).contains(attempts.failedAttempts),
+              attempts.startTicks == nil || (attempts.failedAttempts == kind.limit && attempts.lockoutUntil != nil),
+              kind == .parent || record.biometrics == nil else { throw PINFailure.unavailable }
         return record
     }
 
@@ -270,7 +278,7 @@ actor GuardianAccess {
         for (a, b) in zip(candidate.utf8, record.hashHex.utf8) { difference |= a ^ b }
         guard difference == 0 else { throw denial }
         if record.version == nil { record = try newRecord(code) }
-        if kind == .parent, let enableBiometrics { record.biometrics = enableBiometrics }
+        if !Task.isCancelled, kind == .parent, let enableBiometrics { record.biometrics = enableBiometrics }
         record.attempts = Attempts()
         try save(record, for: kind)
     }

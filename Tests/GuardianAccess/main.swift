@@ -139,6 +139,12 @@ func testActions() {
     grant.authorize(at: start)
     grant.invalidate()
     precondition(!grant.consume(at: start))
+    let incompatible: [UserRole?] = [.child, nil]
+    for saved in incompatible {
+        let conflict = RoleAccess(saved: saved, linked: .parent, linkAvailable: true)
+        precondition(conflict.effective == nil && !conflict.canReset && !conflict.canLiftLocalRestrictions)
+    }
+    precondition(RoleAccess(saved: .parent, linked: .parent, linkAvailable: true).effective == .parent)
     let linked = RoleAccess(saved: .parent, linked: .child, linkAvailable: true)
     precondition(linked.effective == .child && !linked.canReset && !linked.canSelect(.parent))
     let child = RoleAccess(saved: .child, linked: nil, linkAvailable: true)
@@ -165,6 +171,28 @@ func testActions() {
     print("Passed: role transition guards and single-use quick actions")
 }
 
+func testDamagedAttemptState() async throws {
+    let store = TestStore()
+    let access = store.service()
+    try await access.createParent("123456", biometrics: nil)
+    let key = GuardianCode.parent.rawValue
+    let original = store.records[key]!
+    var record = try JSONSerialization.jsonObject(with: original) as! [String: Any]
+    for attempts in [["failedAttempts": -1], ["failedAttempts": 6],
+                     ["failedAttempts": 1, "level": 1, "startTicks": 1, "lockoutUntil": 1]] {
+        record["attempts"] = attempts
+        let bytes = try JSONSerialization.data(withJSONObject: record)
+        store.records[key] = bytes
+        try await expect(.unavailable) { _ = try await access.status(.parent) }
+        precondition(store.records[key] == bytes)
+    }
+    store.records[key] = original
+    let status = try await access.status(.parent)
+    precondition(status?.seconds == 0)
+    print("Passed: damaged PIN counters are rejected without replacement")
+}
+
+try await testDamagedAttemptState()
 try await testStorageAndBiometrics()
 try await testMigrationAndLockout()
 testActions()

@@ -18,8 +18,13 @@ public struct ChildQuestsView: View {
             Text(language.tr("Не удалось загрузить связь с опекуном.", "Could not load the guardian connection."))
         } else if let child = family.archive.entries.first, child.identity.role == .child {
             LinkedQuestsView(link: family.device(for: nil), pair: child.identity.pair, role: .child, name: nil)
-        } else {
+        } else if family.archive.recovery != nil {
+            Text(language.tr("Подключитесь к опекуну, чтобы получать задания.",
+                             "Reconnect to your guardian to receive quests."))
+        } else if family.archive.entries.isEmpty {
             LocalChildQuestsView()
+        } else {
+            Text(language.tr("Проверьте роль устройства.", "Check this device’s role."))
         }
     }
 }
